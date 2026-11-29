@@ -1,0 +1,7 @@
+{
+  "extensionName": { "message": "Studios" },
+  "extensionDescription": { "message": "ШІ-помічник для дзвінків у Google Meet. Підказує відповіді українською та російською за субтитрами в реальному часі." },
+  "actionTitle": { "message": "Studios — ШІ-помічник для Google Meet" },
+  "toggleOverlayCommand": { "message": "Показати або приховати панель відповідей" },
+  "answerLatestCommand": { "message": "Відповісти на останню репліку" }
+}

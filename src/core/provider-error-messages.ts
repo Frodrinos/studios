@@ -1,0 +1,27 @@
+import type { ProviderErrorReason } from './contracts';
+
+export const PROVIDER_ERROR_MESSAGES = {
+  'host-permission': 'Provider host permission is missing.',
+  'chatgpt-timeout': 'ChatGPT did not respond in time.',
+  'chatgpt-no-answer': 'ChatGPT completed without answer text.',
+  'chatgpt-usage-unavailable': 'ChatGPT plan usage is temporarily unavailable. Try again shortly.',
+  'chatgpt-not-eligible': 'ChatGPT plan usage is not available for this account or workspace.',
+  'anthropic-refusal': 'Claude declined to answer this request. Try rephrasing the question.',
+  'empty-completion': 'The provider returned no answer text. Try rephrasing the question or changing models.',
+  'token-limit': 'The model reached its output limit before answering. Try a shorter question or a faster model.',
+  'invalid-base-url': 'Use an https:// endpoint or a local address such as http://localhost.',
+  'gemini-paid-model': 'This Gemini model is not available on the free tier.',
+  'gemini-free-exhausted': 'All free-tier Gemini models have reached their daily quota.',
+  'ollama-origin': 'Set OLLAMA_ORIGINS=chrome-extension://* on the Ollama server and restart it.',
+  'ollama-no-models': 'Install a chat model with ollama pull <model> and try again.',
+  'chrome-ai-unavailable': 'Chrome built-in AI is not available in this browser or on this device.',
+  'chrome-ai-not-downloaded': 'The Chrome built-in AI model is not downloaded yet.',
+  'chrome-ai-downloading': 'The Chrome built-in AI model is still downloading.',
+  'chrome-ai-wrong-language': 'Chrome built-in AI could not answer in Russian or Ukrainian.',
+  'chrome-ai-repetitive': 'Chrome built-in AI got stuck repeating itself.',
+  'chrome-ai-prompt-too-long': 'The prompt is too long for Chrome built-in AI.',
+  'chrome-ai-failed': 'Chrome built-in AI could not complete the answer.',
+  'worker-restarted': 'Connection to the extension was lost. Try the answer again.',
+  'api-key-required': 'API key is required.',
+  'consent-required': 'Studios needs your consent before it sends captions to this AI service.',
+} satisfies Record<ProviderErrorReason, string>;

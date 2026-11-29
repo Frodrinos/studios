@@ -1,0 +1,224 @@
+:host,
+:root {
+  --sf-overlay-accent-line: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(124, 58, 237, 0.45) 30%,
+    rgba(192, 38, 211, 0.35) 55%,
+    rgba(13, 148, 136, 0.4) 78%,
+    transparent 100%
+  );
+}
+
+@media (prefers-color-scheme: dark) {
+  :host,
+  :root {
+    --sf-overlay-accent-line: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(167, 139, 250, 0.45) 30%,
+      rgba(232, 121, 249, 0.32) 55%,
+      rgba(45, 212, 191, 0.35) 78%,
+      transparent 100%
+    );
+  }
+}
+
+/* Accent line along the top edge */
+.sf-overlay-shell {
+  transition:
+    border-color 240ms ease,
+    box-shadow 260ms ease;
+}
+
+.sf-overlay-accent {
+  background-image: var(--sf-overlay-accent-line);
+  background-size: 200% 100%;
+  animation: sf-aurora-drift 16s ease-in-out infinite;
+  transition: opacity 260ms ease;
+}
+
+/* Smaller range slider for the Aa bar */
+.sf-range-sm {
+  --sf-range-thumb: 12px;
+  height: 14px;
+}
+
+.sf-range-sm::-webkit-slider-runnable-track {
+  height: 4px;
+}
+
+.sf-range-sm::-moz-range-track,
+.sf-range-sm::-moz-range-progress {
+  height: 4px;
+}
+
+.sf-range-sm::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+}
+
+.sf-range-sm::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+}
+
+/* Math (em units follow the overlay font size) */
+.sf-math {
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--sf-text-strong);
+}
+
+.sf-math-block {
+  display: inline-block;
+  white-space: nowrap;
+  margin: 0.25em auto;
+  padding: 0.35em 0.7em;
+  border-radius: 0.5em;
+  background-color: var(--sf-bg-subtle);
+  border: 1px solid var(--sf-border-subtle);
+  font-size: 1.06em;
+  line-height: 1.4;
+}
+
+.sf-math-op {
+  padding: 0 0.22em;
+}
+
+.sf-math-fn {
+  font-style: normal;
+  padding-right: 0.14em;
+}
+
+.sf-math-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  font-size: 0.86em;
+  line-height: 1.18;
+  margin: 0 0.16em;
+}
+
+.sf-math-frac .sf-math-frac {
+  font-size: 0.88em;
+}
+
+.sf-math-num {
+  display: block;
+  width: 100%;
+  padding: 0 0.22em 0.1em;
+  border-bottom: 1px solid currentColor;
+  text-align: center;
+}
+
+.sf-math-den {
+  display: block;
+  width: 100%;
+  padding: 0.12em 0.22em 0;
+  text-align: center;
+}
+
+.sf-math-sqrt {
+  display: inline-block;
+  vertical-align: baseline;
+  white-space: nowrap;
+  margin: 0 0.08em;
+}
+
+.sf-math-sqrt-idx {
+  font-size: 0.64em;
+  line-height: 0;
+  vertical-align: 0.52em;
+  margin-right: -0.24em;
+}
+
+.sf-math-sqrt-wrap {
+  position: relative;
+  display: inline-block;
+  padding-left: 0.6em;
+}
+
+.sf-math-sqrt-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0.62em;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.sf-math-sqrt-body {
+  display: inline-block;
+  border-top: 1.2px solid currentColor;
+  padding: 0.08em 0.16em 0 0.12em;
+  line-height: 1.22;
+}
+
+.sf-math-overline {
+  white-space: nowrap;
+  border-top: 1px solid currentColor;
+  padding-top: 0.06em;
+}
+
+.sf-math-script {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.sf-math-scripts-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  vertical-align: middle;
+  line-height: 0.9;
+  margin-left: 0.04em;
+}
+
+.sf-math-scripts-stack > .sf-math-sup,
+.sf-math-scripts-stack > .sf-math-sub {
+  position: static;
+  vertical-align: baseline;
+  line-height: 1;
+}
+
+.sf-math-sup,
+.sf-math-sub {
+  font-size: 0.72em;
+  line-height: 0;
+}
+
+.sf-math-sup {
+  vertical-align: super;
+}
+
+.sf-math-sub {
+  vertical-align: sub;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-overlay-accent {
+    animation: none !important;
+  }
+
+  .sf-overlay-shell,
+  .sf-overlay-accent {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+[data-sf-motion="off"] {
+  .sf-overlay-accent {
+    animation: none !important;
+  }
+
+  &.sf-overlay-shell,
+  .sf-overlay-shell,
+  .sf-overlay-accent {
+    transition-duration: 0.01ms !important;
+  }
+}

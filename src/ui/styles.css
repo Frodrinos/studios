@@ -1,0 +1,5 @@
+/* Extension pages stylesheet (popup, onboarding). */
+@import "tailwindcss" source(".");
+@import "./styles/tokens.css";
+@import "./styles/shared.css";
+@import "./styles/pages.css";

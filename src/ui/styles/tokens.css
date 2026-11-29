@@ -1,0 +1,176 @@
+/* Design tokens shared by the Meet overlay and the extension pages. */
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+:host,
+:root {
+  --sf-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--sf-font-sans);
+
+  /* Surfaces */
+  --sf-surface: #ffffff;
+  --sf-bg: rgba(255, 255, 255, 0.96);
+  --sf-bg-subtle: rgba(243, 240, 252, 0.9);
+  --sf-bg-code: rgba(76, 29, 149, 0.07);
+  --sf-bg-code-block: #f5f3ff;
+
+  /* Borders */
+  --sf-border: rgba(109, 40, 217, 0.14);
+  --sf-border-subtle: rgba(109, 40, 217, 0.08);
+  --sf-border-hover: rgba(124, 58, 237, 0.36);
+
+  /* Typography */
+  --sf-text: #27223e;
+  --sf-text-strong: #130f26;
+  --sf-text-muted: #534c6f;
+  --sf-text-faint: #675f85;
+
+  /* Accents and buttons */
+  --sf-accent: #7c3aed;
+  --sf-accent-soft: rgba(124, 58, 237, 0.11);
+  --sf-magenta-soft: rgba(192, 38, 211, 0.1);
+  --sf-teal-soft: rgba(13, 148, 136, 0.11);
+  /* Buttons and active segment pills; white text on them meets WCAG AA. */
+  --sf-btn-bg: #554293;
+  --sf-btn-gradient: linear-gradient(160deg, #6550a8 0%, #554293 54%, #4a3980 100%);
+  --sf-btn-gradient-hover: linear-gradient(160deg, #6f5ab5 0%, #5c489e 54%, #503e8b 100%);
+  --sf-btn-border: rgba(46, 26, 102, 0.2);
+  --sf-btn-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(20, 12, 48, 0.16),
+    0 1px 3px rgba(46, 16, 101, 0.14),
+    0 4px 12px -4px rgba(82, 63, 142, 0.24);
+  --sf-btn-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(20, 12, 48, 0.14),
+    0 2px 4px rgba(46, 16, 101, 0.12),
+    0 6px 16px -4px rgba(82, 63, 142, 0.34);
+  --sf-btn-accent-bg: linear-gradient(180deg, rgba(99, 80, 163, 0.1) 0%, rgba(82, 63, 142, 0.14) 100%);
+  --sf-btn-accent-bg-hover: linear-gradient(180deg, rgba(99, 80, 163, 0.15) 0%, rgba(82, 63, 142, 0.2) 100%);
+  --sf-btn-accent-border: rgba(92, 73, 156, 0.24);
+  --sf-btn-accent-border-hover: rgba(92, 73, 156, 0.4);
+  --sf-btn-accent-fg: #4b3982;
+  --sf-btn-accent-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 1px 2px rgba(46, 16, 101, 0.05);
+  --sf-btn-accent-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 4px 12px -4px rgba(82, 63, 142, 0.22);
+
+  /* Brand and semantic colors. The Sign in with ChatGPT button is black on light surfaces. */
+  --sf-chatgpt-btn-bg: #000000;
+  --sf-chatgpt-btn-bg-hover: #1f1f1f;
+  --sf-chatgpt-btn-fg: #ffffff;
+  --sf-chatgpt-btn-border: #000000;
+  --sf-chatgpt-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  --sf-danger: #e11d48;
+  --sf-danger-soft: rgba(225, 29, 72, 0.1);
+  --sf-warn: #d97706;
+  --sf-warn-soft: rgba(217, 119, 6, 0.12);
+  --sf-ok: #059669;
+  --sf-purple: #7c3aed;
+
+  /* Range slider */
+  --sf-slider-track: rgba(109, 40, 217, 0.14);
+  --sf-slider-fill-start: #7c3aed;
+  --sf-slider-fill-end: #6d28d9;
+  --sf-slider-thumb-bg: #ffffff;
+  --sf-slider-thumb-border: #6d28d9;
+  --sf-slider-thumb-shadow: 0 1px 4px rgba(46, 16, 101, 0.24), 0 0 0 1px rgba(109, 40, 217, 0.12);
+
+  /* Elevation */
+  --sf-shadow: 0 16px 40px -10px rgba(46, 16, 101, 0.18), 0 4px 12px -2px rgba(46, 16, 101, 0.08);
+
+  /* Mascot */
+  --sf-mascot-body: #fdfcff;
+  --sf-mascot-shade: #ede9fe;
+  --sf-mascot-stroke: #1e1b4b;
+  --sf-mascot-ear: rgba(244, 114, 182, 0.36);
+  --sf-mascot-blush: rgba(244, 114, 182, 0.44);
+  --sf-mascot-collar: #7c3aed;
+  --sf-mascot-bell: #f59e0b;
+  --sf-mascot-shadow: rgba(46, 16, 101, 0.09);
+}
+
+@media (prefers-color-scheme: dark) {
+  :host,
+  :root {
+    --sf-surface: #131122;
+    --sf-bg: rgba(15, 13, 27, 0.94);
+    --sf-bg-subtle: rgba(31, 27, 54, 0.84);
+    --sf-bg-code: rgba(167, 139, 250, 0.16);
+    --sf-bg-code-block: #0d0b18;
+
+    --sf-border: rgba(167, 139, 250, 0.18);
+    --sf-border-subtle: rgba(167, 139, 250, 0.1);
+    --sf-border-hover: rgba(196, 181, 253, 0.38);
+
+    --sf-text: #e4e1f5;
+    --sf-text-strong: #f8f7ff;
+    --sf-text-muted: #afa8cf;
+    --sf-text-faint: #9089b5;
+
+    --sf-accent: #a78bfa;
+    --sf-accent-soft: rgba(139, 92, 246, 0.18);
+    --sf-magenta-soft: rgba(232, 121, 249, 0.15);
+    --sf-teal-soft: rgba(45, 212, 191, 0.15);
+    --sf-btn-bg: #574596;
+    --sf-btn-gradient: linear-gradient(160deg, #6955ad 0%, #574596 54%, #4a3a82 100%);
+    --sf-btn-gradient-hover: linear-gradient(160deg, #745fbb 0%, #614ea3 54%, #53428f 100%);
+    --sf-btn-border: rgba(212, 200, 255, 0.16);
+    --sf-btn-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 -1px 0 rgba(10, 6, 28, 0.28),
+      0 1px 3px rgba(4, 2, 14, 0.34),
+      0 4px 14px -4px rgba(87, 69, 150, 0.36);
+    --sf-btn-shadow-hover:
+      inset 0 1px 0 rgba(255, 255, 255, 0.25),
+      inset 0 -1px 0 rgba(10, 6, 28, 0.24),
+      0 2px 5px rgba(4, 2, 14, 0.36),
+      0 6px 18px -4px rgba(105, 85, 173, 0.44);
+    --sf-btn-accent-bg: linear-gradient(180deg, rgba(124, 104, 194, 0.17) 0%, rgba(96, 78, 160, 0.22) 100%);
+    --sf-btn-accent-bg-hover: linear-gradient(180deg, rgba(136, 116, 206, 0.24) 0%, rgba(108, 88, 174, 0.29) 100%);
+    --sf-btn-accent-border: rgba(176, 160, 232, 0.24);
+    --sf-btn-accent-border-hover: rgba(196, 182, 244, 0.4);
+    --sf-btn-accent-fg: #d6ccf5;
+    --sf-btn-accent-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      0 1px 3px rgba(4, 2, 14, 0.28);
+    --sf-btn-accent-shadow-hover:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 5px 14px -4px rgba(105, 85, 173, 0.34);
+
+    /* The Sign in with ChatGPT button is white on dark surfaces. */
+    --sf-chatgpt-btn-bg: #ffffff;
+    --sf-chatgpt-btn-bg-hover: #ececec;
+    --sf-chatgpt-btn-fg: #000000;
+    --sf-chatgpt-btn-border: rgba(255, 255, 255, 0.2);
+    --sf-chatgpt-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --sf-danger: #fb7185;
+    --sf-danger-soft: rgba(251, 113, 133, 0.15);
+    --sf-warn: #fbbf24;
+    --sf-warn-soft: rgba(251, 191, 36, 0.15);
+    --sf-ok: #34d399;
+    --sf-purple: #c084fc;
+
+    --sf-slider-track: rgba(167, 139, 250, 0.2);
+    --sf-slider-fill-start: #7c3aed;
+    --sf-slider-fill-end: #c084fc;
+    --sf-slider-thumb-bg: #f8f7ff;
+    --sf-slider-thumb-border: #a78bfa;
+    --sf-slider-thumb-shadow: 0 2px 6px rgba(4, 2, 14, 0.55), 0 0 0 1px rgba(196, 181, 253, 0.25);
+
+    --sf-shadow: 0 20px 48px -12px rgba(4, 2, 14, 0.72), 0 4px 16px -2px rgba(4, 2, 14, 0.5);
+
+    --sf-mascot-body: #25203d;
+    --sf-mascot-shade: #1c1830;
+    --sf-mascot-stroke: #ebe8ff;
+    --sf-mascot-ear: rgba(244, 114, 182, 0.38);
+    --sf-mascot-blush: rgba(244, 114, 182, 0.46);
+    --sf-mascot-collar: #a78bfa;
+    --sf-mascot-bell: #fbbf24;
+    --sf-mascot-shadow: rgba(0, 0, 0, 0.4);
+  }
+}

@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="22.4" y1="19.2" x2="105.6" y2="110.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8b5cf6" />
+      <stop offset="0.52" stop-color="#6d28d9" />
+      <stop offset="1" stop-color="#4338ca" />
+    </linearGradient>
+    <radialGradient id="glow" cx="0.28" cy="0.2" r="0.72">
+      <stop offset="0" stop-color="#e879f9" stop-opacity="0.34" />
+      <stop offset="0.6" stop-color="#8b5cf6" stop-opacity="0.08" />
+      <stop offset="1" stop-color="#4338ca" stop-opacity="0" />
+    </radialGradient>
+    <clipPath id="head-clip">
+      <path d="M5.4 15.2 C5.4 10.4 9.1 7.6 14 7.6 C18.9 7.6 22.6 10.4 22.6 15.2 C22.6 20.1 18.9 23.2 14 23.2 C9.1 23.2 5.4 20.1 5.4 15.2 Z" />
+    </clipPath>
+  </defs>
+
+  <!-- Rounded violet squircle (96x96 centered inside 128x128 with 16px transparent padding per CWS guidelines) -->
+  <rect x="16" y="16" width="96" height="96" rx="24" fill="url(#bg)" />
+  <rect x="16" y="16" width="96" height="96" rx="24" fill="url(#glow)" />
+  <rect x="16.8" y="16.8" width="94.4" height="94.4" rx="23.2" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.6" />
+
+  <!-- Tisha header badge cat (28x28 coordinate space scaled x3.28 and centered inside the 96x96 squircle) -->
+  <g transform="translate(18.08, 19.36) scale(3.28)">
+    <!-- Soft inner halo behind head -->
+    <circle cx="14" cy="14.8" r="10.8" fill="#ffffff" fill-opacity="0.12" />
+
+    <!-- Left ear -->
+    <path
+      d="M6.4 13.3 L5.3 5.7 C5.2 4.6 6.4 3.9 7.3 4.5 L12.3 8.1"
+      fill="#fdfcff"
+      stroke="#1e1b4b"
+      stroke-width="1.35"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path d="M7.3 10.6 L6.8 6.8 L10.2 8.9 Z" fill="#f472b6" fill-opacity="0.6" />
+
+    <!-- Right ear -->
+    <path
+      d="M21.6 13.3 L22.7 5.7 C22.8 4.6 21.6 3.9 20.7 4.5 L15.7 8.1"
+      fill="#fdfcff"
+      stroke="#1e1b4b"
+      stroke-width="1.35"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path d="M20.7 10.6 L21.2 6.8 L17.8 8.9 Z" fill="#f472b6" fill-opacity="0.6" />
+
+    <!-- Head silhouette -->
+    <path
+      d="M5.4 15.2 C5.4 10.4 9.1 7.6 14 7.6 C18.9 7.6 22.6 10.4 22.6 15.2 C22.6 20.1 18.9 23.2 14 23.2 C9.1 23.2 5.4 20.1 5.4 15.2 Z"
+      fill="#fdfcff"
+    />
+    <!-- Subtle chin tint -->
+    <ellipse cx="14" cy="22.4" rx="8.6" ry="3.4" fill="#ede9fe" clip-path="url(#head-clip)" />
+    <path
+      d="M5.4 15.2 C5.4 10.4 9.1 7.6 14 7.6 C18.9 7.6 22.6 10.4 22.6 15.2 C22.6 20.1 18.9 23.2 14 23.2 C9.1 23.2 5.4 20.1 5.4 15.2 Z"
+      stroke="#1e1b4b"
+      stroke-width="1.35"
+    />
+
+    <!-- Forehead tabby marks -->
+    <path
+      d="M14 7.9 v2.0 M12.1 8.3 l0.35 1.45 M15.9 8.3 l-0.35 1.45"
+      stroke="#1e1b4b"
+      stroke-width="1"
+      stroke-linecap="round"
+      opacity="0.28"
+    />
+
+    <!-- Whiskers -->
+    <path
+      d="M3.1 16.5 L5.4 16.9 M3.6 19 L5.9 18.5 M24.9 16.5 L22.6 16.9 M24.4 19 L22.1 18.5"
+      stroke="#ede9fe"
+      stroke-width="1.05"
+      stroke-linecap="round"
+      opacity="0.82"
+    />
+
+    <!-- Rosy cheeks -->
+    <ellipse cx="8.6" cy="17.8" rx="1.65" ry="0.95" fill="#f472b6" fill-opacity="0.46" />
+    <ellipse cx="19.4" cy="17.8" rx="1.65" ry="0.95" fill="#f472b6" fill-opacity="0.46" />
+
+    <!-- Eyes with catchlights -->
+    <ellipse cx="10.4" cy="15.0" rx="1.4" ry="1.65" fill="#1e1b4b" />
+    <ellipse cx="17.6" cy="15.0" rx="1.4" ry="1.65" fill="#1e1b4b" />
+    <circle cx="10.95" cy="14.35" r="0.52" fill="#ffffff" />
+    <circle cx="18.15" cy="14.35" r="0.52" fill="#ffffff" />
+
+    <!-- Violet nose + smile -->
+    <path d="M13.1 17.0 L14.9 17.0 L14 18.05 Z" fill="#7c3aed" />
+    <path
+      d="M12.35 19.0 Q13.18 20.05 14 19.0 Q14.82 20.05 15.65 19.0"
+      stroke="#1e1b4b"
+      stroke-width="1.15"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>

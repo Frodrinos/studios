@@ -1,0 +1,798 @@
+/* Shared surface rules used by both the Meet overlay and extension pages. */
+
+[data-sf-overlay="true"],
+[data-sf-surface="true"] {
+  font-family: var(--sf-font-sans);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+@keyframes sf-aurora-drift {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.sf-btn-primary {
+  position: relative;
+  background-image: var(--sf-btn-gradient);
+  background-color: var(--sf-btn-bg);
+  border: 1px solid var(--sf-btn-border);
+  color: #ffffff;
+  box-shadow: var(--sf-btn-shadow);
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease,
+    border-color 200ms ease,
+    filter 200ms ease,
+    opacity 160ms ease;
+}
+
+.sf-btn-primary:hover:not(:disabled) {
+  background-image: var(--sf-btn-gradient-hover);
+  box-shadow: var(--sf-btn-shadow-hover);
+  transform: translateY(-1px);
+}
+
+.sf-btn-primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+  filter: brightness(0.97);
+}
+
+.sf-btn-accent {
+  background-image: var(--sf-btn-accent-bg);
+  background-color: transparent;
+  border: 1px solid var(--sf-btn-accent-border);
+  color: var(--sf-btn-accent-fg);
+  box-shadow: var(--sf-btn-accent-shadow);
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-image 200ms ease,
+    border-color 200ms ease,
+    box-shadow 220ms ease,
+    color 180ms ease,
+    opacity 160ms ease;
+}
+
+.sf-btn-accent:hover:not(:disabled) {
+  background-image: var(--sf-btn-accent-bg-hover);
+  border-color: var(--sf-btn-accent-border-hover);
+  box-shadow: var(--sf-btn-accent-shadow-hover);
+  transform: translateY(-1px);
+}
+
+.sf-btn-accent:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+.sf-btn-tactile {
+  transition:
+    transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 180ms ease,
+    color 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 200ms ease;
+}
+
+.sf-btn-tactile:hover:not(:disabled) {
+  transform: translateY(-0.5px);
+}
+
+.sf-btn-tactile:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Sign in with ChatGPT: OpenAI's neutral button, without the extension's accent. */
+.sf-chatgpt-btn {
+  background-color: var(--sf-chatgpt-btn-bg);
+  color: var(--sf-chatgpt-btn-fg);
+  border: 1px solid var(--sf-chatgpt-btn-border);
+  box-shadow: var(--sf-chatgpt-btn-shadow);
+  transition:
+    background-color 160ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+.sf-chatgpt-btn:hover:not(:disabled) {
+  background-color: var(--sf-chatgpt-btn-bg-hover);
+}
+
+.sf-chatgpt-btn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.sf-chatgpt-btn:focus-visible {
+  outline: 2px solid var(--sf-chatgpt-btn-bg);
+  outline-offset: 2px;
+}
+
+/* Range slider */
+.sf-range {
+  -webkit-appearance: none;
+  appearance: none;
+  --sf-range-thumb: 16px;
+  /* The fill ends under the thumb centre: the thumb travels only (track width - thumb width). */
+  --sf-range-stop: calc(var(--sf-range-thumb) / 2 + (100% - var(--sf-range-thumb)) * var(--sf-range-frac, 0.5));
+  height: 20px;
+  background: transparent;
+  cursor: pointer;
+  margin: 0;
+}
+
+.sf-range:focus {
+  outline: none;
+}
+
+.sf-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--sf-slider-fill-start) 0%,
+    var(--sf-slider-fill-end) var(--sf-range-stop),
+    var(--sf-slider-track) var(--sf-range-stop),
+    var(--sf-slider-track) 100%
+  );
+  transition: box-shadow 180ms ease;
+}
+
+.sf-range::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--sf-slider-track);
+}
+
+.sf-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(to right, var(--sf-slider-fill-start), var(--sf-slider-fill-end));
+}
+
+.sf-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 9999px;
+  background: var(--sf-slider-thumb-bg);
+  border: 2px solid var(--sf-slider-thumb-border);
+  box-shadow: var(--sf-slider-thumb-shadow);
+  transition:
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    border-color 180ms ease;
+}
+
+.sf-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--sf-slider-thumb-bg);
+  border: 2px solid var(--sf-slider-thumb-border);
+  box-shadow: var(--sf-slider-thumb-shadow);
+  transition:
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    border-color 180ms ease;
+}
+
+.sf-range:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+  border-color: var(--sf-accent);
+  box-shadow: var(--sf-slider-thumb-shadow), 0 0 0 4px var(--sf-accent-soft);
+}
+
+.sf-range:hover::-moz-range-thumb {
+  transform: scale(1.12);
+  border-color: var(--sf-accent);
+  box-shadow: var(--sf-slider-thumb-shadow), 0 0 0 4px var(--sf-accent-soft);
+}
+
+.sf-range:active::-webkit-slider-thumb {
+  transform: scale(1.03);
+  box-shadow: var(--sf-slider-thumb-shadow), 0 0 0 6px var(--sf-accent-soft);
+}
+
+.sf-range:active::-moz-range-thumb {
+  transform: scale(1.03);
+  box-shadow: var(--sf-slider-thumb-shadow), 0 0 0 6px var(--sf-accent-soft);
+}
+
+.sf-range:focus-visible::-webkit-slider-thumb {
+  border-color: var(--sf-accent);
+  box-shadow: var(--sf-slider-thumb-shadow), 0 0 0 4px var(--sf-accent-soft), 0 0 0 2px var(--sf-accent);
+}
+
+.sf-range:focus-visible::-moz-range-thumb {
+  border-color: var(--sf-accent);
+  box-shadow: var(--sf-slider-thumb-shadow), 0 0 0 4px var(--sf-accent-soft), 0 0 0 2px var(--sf-accent);
+}
+
+.sf-stepper-btn {
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease;
+}
+
+.sf-stepper-btn:hover:not(:disabled) {
+  background-color: var(--sf-accent-soft);
+  color: var(--sf-accent);
+}
+
+.sf-stepper-btn:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+.sf-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.sf-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sf-scroll::-webkit-scrollbar-thumb {
+  background: var(--sf-border);
+  border-radius: 9999px;
+}
+
+.sf-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--sf-border-hover);
+}
+
+@keyframes sf-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.sf-pulse {
+  animation: sf-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes sf-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Use backwards fill so transform is released after entry and never blocks :hover transforms. */
+.sf-enter {
+  animation: sf-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Collapsible: animates grid-template-rows, so no height is measured. */
+.sf-collapsible {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 230ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sf-collapsible[data-sf-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.sf-collapsible-inner {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 230ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sf-collapsible[data-sf-open="true"] > .sf-collapsible-inner {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.sf-collapsible[data-sf-open="true"][data-sf-settled="true"] > .sf-collapsible-inner {
+  overflow: visible;
+}
+
+/* Mascot */
+
+@keyframes sf-cat-breathe {
+  0%, 100% {
+    transform: translateY(0) scaleY(1);
+  }
+  50% {
+    transform: translateY(0.8px) scaleY(0.975);
+  }
+}
+
+.sf-cat-breathe {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: sf-cat-breathe 3.8s ease-in-out infinite;
+}
+
+@keyframes sf-cat-ear-perk-l {
+  0%, 72%, 100% {
+    transform: rotate(0deg);
+  }
+  78% {
+    transform: rotate(-8deg);
+  }
+  84% {
+    transform: rotate(2deg);
+  }
+  90% {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes sf-cat-ear-perk-r {
+  0%, 76%, 100% {
+    transform: rotate(0deg);
+  }
+  82% {
+    transform: rotate(7deg);
+  }
+  89% {
+    transform: rotate(-2deg);
+  }
+}
+
+.sf-cat-ear-perk-l {
+  transform-box: fill-box;
+  transform-origin: right bottom;
+  animation: sf-cat-ear-perk-l 4.4s ease-in-out infinite;
+}
+
+.sf-cat-ear-perk-r {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: sf-cat-ear-perk-r 4.4s ease-in-out infinite;
+}
+
+/* Ear flick and a glance toward the answer when a question is detected */
+@keyframes sf-cat-ear-flick-once {
+  0% {
+    transform: rotate(0deg);
+    /* The first swing stays snappy so it reads as a flick. */
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1);
+  }
+  28% {
+    transform: rotate(15deg);
+  }
+  58% {
+    transform: rotate(-4deg);
+  }
+  82% {
+    transform: rotate(5deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.sf-cat-ear-flick-once {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  /* Easing applies per keyframe segment: an expo ease-out here snaps to each angle and holds it, which
+     reads as a stepped twitch. A sine ease-in-out keeps the damped swing continuous. */
+  animation: sf-cat-ear-flick-once 400ms cubic-bezier(0.37, 0, 0.63, 1) forwards;
+}
+
+@keyframes sf-cat-glance-down {
+  0% {
+    transform: translate(0px, 0px);
+  }
+  25% {
+    transform: translate(0.9px, 1.25px);
+  }
+  70% {
+    transform: translate(0.9px, 1.25px);
+  }
+  100% {
+    transform: translate(0px, 0px);
+  }
+}
+
+.sf-cat-glance-down {
+  animation: sf-cat-glance-down 400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes sf-cat-blink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+.sf-cat-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sf-cat-blink 4.8s ease-in-out infinite;
+}
+
+@keyframes sf-cat-tail-swish {
+  0%, 100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(12deg);
+  }
+}
+
+.sf-cat-tail-swish {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: sf-cat-tail-swish 1.2s ease-in-out infinite;
+}
+
+.sf-cat-tail-idle {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: sf-cat-tail-swish 3.8s ease-in-out infinite;
+}
+
+@keyframes sf-cat-zzz {
+  0% {
+    opacity: 0;
+    transform: translate(0, 3px) scale(0.75);
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(4px, -7px) scale(1.08);
+  }
+}
+
+.sf-cat-zzz-1 {
+  animation: sf-cat-zzz 2.8s ease-out infinite;
+}
+
+.sf-cat-zzz-2 {
+  animation: sf-cat-zzz 2.8s ease-out 1.4s infinite;
+}
+
+@keyframes sf-cat-purr {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-1.2px) rotate(-1.6deg);
+  }
+  50% {
+    transform: translateY(0) rotate(0deg);
+  }
+  75% {
+    transform: translateY(-1.2px) rotate(1.6deg);
+  }
+}
+
+.sf-cat-purr {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: sf-cat-purr 1.2s ease-in-out 2;
+}
+
+@keyframes sf-cat-worry {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-1.5px);
+  }
+  40% {
+    transform: translateX(1.5px);
+  }
+  60% {
+    transform: translateX(-1px);
+  }
+  80% {
+    transform: translateX(1px);
+  }
+}
+
+.sf-cat-worry {
+  animation: sf-cat-worry 420ms ease-in-out 1;
+}
+
+@keyframes sf-cat-spark {
+  0% {
+    opacity: 0;
+    transform: translateY(3px) scale(0.6);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-7px) scale(0.85);
+  }
+}
+
+.sf-cat-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sf-cat-spark 1.8s ease-out infinite;
+}
+
+@keyframes sf-cat-wave {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.06);
+  }
+}
+
+.sf-cat-wave {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: sf-cat-wave 2s ease-in-out infinite;
+}
+
+@keyframes sf-pet-spark {
+  0%, 14% {
+    opacity: 0;
+    transform: translateY(3px) scale(0.65);
+  }
+  24% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+  48% {
+    opacity: 0.72;
+    transform: translateY(-2.5px) scale(0.92);
+  }
+  68% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.04);
+  }
+  82%, 100% {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.75);
+  }
+}
+
+.sf-pet-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sf-pet-spark 4600ms ease-in-out forwards;
+}
+
+@keyframes sf-pet-ear-flick-l {
+  0%, 22%, 34%, 58%, 68%, 100% {
+    transform: rotate(0deg);
+  }
+  26% {
+    transform: rotate(-13deg);
+  }
+  30% {
+    transform: rotate(3deg);
+  }
+  62% {
+    transform: rotate(-10deg);
+  }
+  65% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes sf-pet-ear-flick-r {
+  0%, 36%, 48%, 60%, 70%, 100% {
+    transform: rotate(0deg);
+  }
+  40% {
+    transform: rotate(13deg);
+  }
+  44% {
+    transform: rotate(-3deg);
+  }
+  64% {
+    transform: rotate(9deg);
+  }
+  67% {
+    transform: rotate(-2deg);
+  }
+}
+
+.sf-pet-ear-flick-l {
+  transform-box: fill-box;
+  transform-origin: right bottom;
+  animation: sf-pet-ear-flick-l 4600ms ease-in-out forwards;
+}
+
+.sf-pet-ear-flick-r {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: sf-pet-ear-flick-r 4600ms ease-in-out forwards;
+}
+
+@keyframes sf-pet-blink {
+  0%, 29%, 36%, 59%, 66%, 100% {
+    transform: scaleY(1);
+  }
+  32.5%, 62.5% {
+    transform: scaleY(0.1);
+  }
+}
+
+.sf-pet-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sf-pet-blink 4600ms ease-in-out forwards;
+}
+
+@keyframes sf-pet-badge-dance {
+  0% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  14% {
+    transform: translateY(-2.4px) rotate(0deg) scale(1.06);
+  }
+  26% {
+    transform: translateY(-1.8px) rotate(-10deg) scale(1.03);
+  }
+  42% {
+    transform: translateY(-1.8px) rotate(10deg) scale(1.03);
+  }
+  58% {
+    transform: translateY(-1.8px) rotate(-8deg) scale(1.03);
+  }
+  72% {
+    transform: translateY(-1.6px) rotate(6deg) scale(1.02);
+  }
+  86% {
+    transform: translateY(0.4px) rotate(0deg) scale(0.99);
+  }
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+}
+
+.sf-pet-badge-dance {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: sf-pet-badge-dance 4600ms ease-in-out forwards;
+}
+
+/* The only petting reaction under reduced motion */
+@keyframes sf-pet-short-blink {
+  0%, 100% {
+    transform: scaleY(1);
+  }
+  45%, 55% {
+    transform: scaleY(0.12);
+  }
+}
+
+.sf-pet-short-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sf-pet-short-blink 380ms ease-in-out 1;
+}
+
+@keyframes sf-paw-bounce {
+  0%, 80%, 100% {
+    opacity: 0.35;
+    transform: translateY(0) scale(0.88);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.08);
+  }
+}
+
+.sf-paw-dot {
+  animation: sf-paw-bounce 1.2s ease-in-out infinite;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .sf-pulse,
+  .sf-enter,
+  .sf-cat-breathe,
+  .sf-cat-ear-perk-l,
+  .sf-cat-ear-perk-r,
+  .sf-cat-ear-flick-once,
+  .sf-cat-glance-down,
+  .sf-cat-blink,
+  .sf-cat-tail-swish,
+  .sf-cat-tail-idle,
+  .sf-cat-zzz-1,
+  .sf-cat-zzz-2,
+  .sf-cat-purr,
+  .sf-cat-worry,
+  .sf-cat-spark,
+  .sf-cat-wave,
+  .sf-pet-spark,
+  .sf-pet-ear-flick-l,
+  .sf-pet-ear-flick-r,
+  .sf-pet-blink,
+  .sf-pet-badge-dance,
+  .sf-paw-dot {
+    animation: none !important;
+  }
+
+  .sf-btn-tactile,
+  .sf-btn-primary,
+  .sf-btn-accent,
+  .sf-chatgpt-btn,
+  .sf-stepper-btn,
+  .sf-range::-webkit-slider-thumb,
+  .sf-range::-moz-range-thumb,
+  .sf-collapsible-inner {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+
+  .sf-collapsible,
+  .sf-range::-webkit-slider-runnable-track {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Settings.animations = false applies the same rules as prefers-reduced-motion. */
+[data-sf-motion="off"] {
+  .sf-pulse,
+  .sf-enter,
+  .sf-cat-breathe,
+  .sf-cat-ear-perk-l,
+  .sf-cat-ear-perk-r,
+  .sf-cat-ear-flick-once,
+  .sf-cat-glance-down,
+  .sf-cat-blink,
+  .sf-cat-tail-swish,
+  .sf-cat-tail-idle,
+  .sf-cat-zzz-1,
+  .sf-cat-zzz-2,
+  .sf-cat-purr,
+  .sf-cat-worry,
+  .sf-cat-spark,
+  .sf-cat-wave,
+  .sf-pet-spark,
+  .sf-pet-ear-flick-l,
+  .sf-pet-ear-flick-r,
+  .sf-pet-blink,
+  .sf-pet-badge-dance,
+  .sf-paw-dot {
+    animation: none !important;
+  }
+
+  .sf-btn-tactile,
+  .sf-btn-primary,
+  .sf-btn-accent,
+  .sf-chatgpt-btn,
+  .sf-stepper-btn,
+  .sf-range::-webkit-slider-thumb,
+  .sf-range::-moz-range-thumb,
+  .sf-collapsible-inner {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+
+  .sf-collapsible,
+  .sf-range::-webkit-slider-runnable-track {
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,13 @@
+/* Meet overlay stylesheet. Tailwind scans only the overlay's sources, so no page styles end up in meet.css. */
+@import "tailwindcss" source(none);
+@source "./OverlayApp.tsx";
+@source "./markdown.tsx";
+@source "./math.tsx";
+@source "../components/CatMascot.tsx";
+@source "../components/ChatGptLimitsButton.tsx";
+@source "../components/DisplayControls.tsx";
+@source "../components/primitives.tsx";
+@source "../components/icons.tsx";
+@import "../styles/tokens.css";
+@import "../styles/shared.css";
+@import "./overlay-rules.css";
