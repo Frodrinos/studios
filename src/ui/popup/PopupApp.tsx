@@ -81,6 +81,11 @@ const defaultPopupViewStore: PopupViewStoreAdapter = {
   },
 };
 
+/** The view the popup was last left on. Read before the first render so the popup opens straight into it. */
+export function loadStoredPopupView(): Promise<PopupView> {
+  return defaultPopupViewStore.get().catch((): PopupView => 'status');
+}
+
 export const CHROME_SHORTCUTS_URL = 'chrome://extensions/shortcuts';
 export const GOOGLE_MEET_URL = 'https://meet.google.com';
 const TAB_STATUS_POLL_MS = 1500;

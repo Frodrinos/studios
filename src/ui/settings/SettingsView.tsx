@@ -144,6 +144,15 @@ const TOPIC_DEBOUNCE_MS = 450;
 const OPACITY_DEBOUNCE_MS = 250;
 const LIMIT_TICK_MS = 30_000;
 
+/** A settings change made here, applied on top of whatever the store holds until its save lands. */
+type PendingEdit = (settings: Settings) => Settings;
+
+function withPendingEdits(settings: Settings, edits: ReadonlyMap<number, PendingEdit>): Settings {
+  let result = settings;
+  for (const edit of edits.values()) result = edit(result);
+  return result;
+}
+
 export function SettingsView({
   initialSettings,
   initialUsage,
@@ -235,41 +244,67 @@ export function SettingsView({
     setSaveToastKey((k) => k + 1);
   }, [clearSaveToastTimers]);
 
+  // Edits whose save has not landed yet. Every stored state shown (a save result or a storage change) gets
+  // them laid on top, so the first of two quick changes cannot briefly undo the second.
+  const pendingEditsRef = useRef(new Map<number, PendingEdit>());
+  const nextEditIdRef = useRef(0);
+
   const persistPatch = useCallback(
     async (patch: Partial<Settings>) => {
-      setBaseSettings((prev) => ({ ...prev, ...patch }));
+      const edit: PendingEdit = (settings) => ({ ...settings, ...patch });
+      const editId = nextEditIdRef.current++;
+      pendingEditsRef.current.set(editId, edit);
+      setBaseSettings(edit);
       if (patch.language) onLanguageChange?.(patch.language);
       if (typeof patch.animations === 'boolean') onAnimationsChangeRef.current?.(patch.animations);
+      let updated: Settings;
       try {
-        const updated = normalizeSettings(await settingsStore.update(patch));
-        if (mountedRef.current) {
-          setBaseSettings(updated);
-          onAnimationsChangeRef.current?.(updated.animations);
-          showSavedToast();
-        }
+        updated = normalizeSettings(await settingsStore.update(patch));
       } catch {
         showSaveErrorToast();
+        return;
+      } finally {
+        pendingEditsRef.current.delete(editId);
+      }
+      if (mountedRef.current) {
+        const shown = withPendingEdits(updated, pendingEditsRef.current);
+        setBaseSettings(shown);
+        onAnimationsChangeRef.current?.(shown.animations);
+        showSavedToast();
       }
     },
     [settingsStore, onLanguageChange, showSavedToast, showSaveErrorToast],
   );
 
+  // Overlay saves read and write the whole overlay object, so they run one at a time. Two at once (a font
+  // size click while the opacity save is in flight) would both read the old overlay, and the later write
+  // would revert the earlier change.
+  const overlaySaveRef = useRef<Promise<void>>(Promise.resolve());
   const persistOverlayPatch = useCallback(
-    async (patch: Partial<Settings['overlay']>) => {
-      setBaseSettings((prev) => ({ ...prev, overlay: { ...prev.overlay, ...patch } }));
-      try {
-        // Re-read current overlay before merging so external drag/resize/Aa edits are never reverted.
-        const latest = normalizeSettings(await settingsStore.get());
-        const updated = normalizeSettings(
-          await settingsStore.update({ overlay: { ...latest.overlay, ...patch } }),
-        );
+    (patch: Partial<Settings['overlay']>): Promise<void> => {
+      const edit: PendingEdit = (settings) => ({ ...settings, overlay: { ...settings.overlay, ...patch } });
+      const editId = nextEditIdRef.current++;
+      pendingEditsRef.current.set(editId, edit);
+      setBaseSettings(edit);
+      const save = overlaySaveRef.current.then(async () => {
+        let updated: Settings;
+        try {
+          // Re-read current overlay before merging so external drag/resize/Aa edits are never reverted.
+          const latest = normalizeSettings(await settingsStore.get());
+          updated = normalizeSettings(await settingsStore.update({ overlay: { ...latest.overlay, ...patch } }));
+        } catch {
+          showSaveErrorToast();
+          return;
+        } finally {
+          pendingEditsRef.current.delete(editId);
+        }
         if (mountedRef.current) {
-          setBaseSettings(updated);
+          setBaseSettings(withPendingEdits(updated, pendingEditsRef.current));
           showSavedToast();
         }
-      } catch {
-        showSaveErrorToast();
-      }
+      });
+      overlaySaveRef.current = save;
+      return save;
     },
     [settingsStore, showSavedToast, showSaveErrorToast],
   );
@@ -398,7 +433,7 @@ export function SettingsView({
 
     const unsubSettings = settingsStore.watch((incoming) => {
       if (!active) return;
-      const normalized = normalizeSettings(incoming);
+      const normalized = withPendingEdits(normalizeSettings(incoming), pendingEditsRef.current);
       setBaseSettings(normalized);
       onAnimationsChangeRef.current?.(normalized.animations);
     });

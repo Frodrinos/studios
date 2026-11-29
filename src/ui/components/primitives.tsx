@@ -32,6 +32,22 @@ export function useDocumentMotion(animations: boolean): void {
   }, [animations]);
 }
 
+/**
+ * Whether the element's rows transition is still pending or running. On a slow machine it can outlast the
+ * fallback timer; its transitionend then finishes the job.
+ */
+function isRowsTransitionRunning(el: HTMLElement | null): boolean {
+  if (!el || typeof el.getAnimations !== 'function' || typeof CSSTransition === 'undefined') return false;
+  return el
+    .getAnimations()
+    .some(
+      (animation) =>
+        animation instanceof CSSTransition &&
+        animation.transitionProperty === 'grid-template-rows' &&
+        animation.playState !== 'finished',
+    );
+}
+
 function getTransitionDurationMs(el: HTMLElement | null): number {
   if (!el) return 0;
   const raw = getComputedStyle(el).transitionDuration;
@@ -122,7 +138,7 @@ export function Collapsible({
       return;
     }
     const timer = window.setTimeout(() => {
-      setRendered(false);
+      if (!isRowsTransitionRunning(rootRef.current)) setRendered(false);
     }, Math.min(Math.max(duration + 60, 120), 600));
     return () => window.clearTimeout(timer);
   }, [open, rendered, expanded, animate]);
@@ -136,7 +152,7 @@ export function Collapsible({
       return () => cancelAnimationFrame(raf);
     }
     const timer = window.setTimeout(() => {
-      setSettled(true);
+      if (!isRowsTransitionRunning(rootRef.current)) setSettled(true);
     }, Math.min(Math.max(duration + 60, 120), 600));
     return () => window.clearTimeout(timer);
   }, [open, rendered, expanded, settled]);
