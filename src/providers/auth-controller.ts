@@ -195,6 +195,8 @@ export function createBackgroundAuthController() {
       const code = cause instanceof ChatGptSignInError ? cause.code : signal.aborted ? 'interrupted' : 'failed';
       await setChatGptError(code, flow);
     });
+    // The callback is already persisted. Close the loopback tab before waiting on OpenAI.
+    void browser.tabs.remove(flow.tabId).catch(() => {});
     void (async () => {
       const result = await completeChatGptSignIn(flow.request, callback, signal);
       signal.throwIfAborted();

@@ -12,6 +12,12 @@ export function credentialsUnreadable(config: ProviderConfig): boolean {
   return UNREADABLE in config;
 }
 
+export function hasPlaintextCredentials(settings: Partial<Settings>): boolean {
+  return [settings.provider, ...Object.values(settings.connections ?? {})].some(
+    (config) => typeof config?.apiKey === 'string' || typeof config?.refreshToken === 'string',
+  );
+}
+
 function mapConnections(settings: Settings, map: (config: ProviderConfig) => Promise<ProviderConfig>): Promise<Settings> {
   return Promise.all(listConnections(settings).map(map)).then((configs) => {
     const connections = Object.fromEntries(configs.map((config) => [config.id, config]));

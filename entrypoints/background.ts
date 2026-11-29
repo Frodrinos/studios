@@ -19,6 +19,7 @@ import {
   isTrustedExtensionSender,
   openSettingsPopup,
 } from '@/src/providers/auth-controller';
+import { getAuthState } from '@/src/providers/chatgpt-accounts';
 import { ensureFreshChatGptConfig } from '@/src/providers/chatgpt-auth';
 import {
   clearChatGptTabUsage,
@@ -35,7 +36,10 @@ import { createGeneratePortServer, gateError } from '@/src/providers/port-server
 type Reply = (response: unknown) => void;
 
 export default defineBackground(() => {
-  void restrictStorageToTrustedContexts();
+  // Reading these records migrates installations that still have plaintext credentials.
+  void restrictStorageToTrustedContexts()
+    .then(() => Promise.all([getSettings(), getAuthState()]))
+    .catch(() => console.warn('[suflyor] Could not migrate saved credentials'));
 
   browser.runtime.onInstalled.addListener(({ reason }) => {
     if (reason === 'install') {

@@ -63,7 +63,7 @@ export interface ChatGptAccountInfo {
   }>;
 }
 
-type StoredAuthState = EncryptedSecret | null;
+type StoredAuthState = ChatGptAuthState | EncryptedSecret | null;
 let authStorageItem: WxtStorageItem<StoredAuthState, Record<string, unknown>> | null = null;
 
 function authItem(): WxtStorageItem<StoredAuthState, Record<string, unknown>> {
@@ -76,15 +76,21 @@ function authItem(): WxtStorageItem<StoredAuthState, Record<string, unknown>> {
 
 const AUTH_SCOPE = 'chatgpt:account';
 
+function isLegacyAuthState(stored: StoredAuthState): stored is ChatGptAuthState {
+  return stored !== null && typeof stored === 'object' && 'hostId' in stored && typeof stored.hostId === 'string';
+}
+
 async function readAuthState(stored: StoredAuthState) {
-  return stored === null ? null : openSecret<ChatGptAuthState>(AUTH_SCOPE, stored);
+  if (stored === null || isLegacyAuthState(stored)) return stored;
+  return openSecret<ChatGptAuthState>(AUTH_SCOPE, stored);
 }
 
 async function mutateAuthState(change: (current: ChatGptAuthState | null | undefined) => ChatGptAuthState | null | undefined) {
   return withSettingsLock(async () => {
-    const current = await readAuthState(await authItem().getValue());
+    const stored = await authItem().getValue();
+    const current = await readAuthState(stored);
     const next = change(current);
-    if (next && next !== current) {
+    if (next && (next !== current || isLegacyAuthState(stored))) {
       await authItem().setValue(await sealSecret(AUTH_SCOPE, next));
     }
     return next;
@@ -92,7 +98,8 @@ async function mutateAuthState(change: (current: ChatGptAuthState | null | undef
 }
 
 export async function getAuthState() {
-  return readAuthState(await authItem().getValue());
+  const stored = await authItem().getValue();
+  return isLegacyAuthState(stored) ? mutateAuthState((state) => state).catch(() => stored) : readAuthState(stored);
 }
 
 export function registrationProfiles(state: ChatGptAuthState): Record<string, ChatGptProfile> {

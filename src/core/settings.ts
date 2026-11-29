@@ -6,7 +6,7 @@
 import { browser, storage, type WxtStorageItem } from '#imports';
 import { createConsent } from './consent';
 import type { AnswerLanguage, ProviderConfig, ProviderId, Settings } from './contracts';
-import { decryptSettings, encryptSettings } from './settings-credentials';
+import { decryptSettings, encryptSettings, hasPlaintextCredentials } from './settings-credentials';
 import { DEFAULT_SETTINGS, listConnections, normalizeSettings, resolveDefaultUiLanguage } from './settings-pure';
 
 export { DEFAULT_SETTINGS, listConnections, normalizeSettings };
@@ -36,11 +36,39 @@ function item(): WxtStorageItem<Partial<Settings> | null, Record<string, unknown
 }
 
 export async function getSettings(): Promise<Settings> {
-  return readSettings(await item().getValue());
+  const stored = await item().getValue();
+  // A failed upgrade (the credential key cannot be stored) still reads the old format.
+  if (!needsUpgrade(stored)) return readSettings(stored);
+  return mutateSettings((current) => current).catch(() => readSettings(stored));
+}
+
+function missingActiveConnection(value: Partial<Settings>): boolean {
+  return Boolean(value.provider && !value.connections?.[value.provider.id]);
+}
+
+/**
+ * Settings written by older builds that the current reader would lose: the active provider without
+ * a saved connection, no onboardingDone flag, or plaintext credentials. Reading them writes them
+ * back in the current format.
+ */
+function needsUpgrade(value: Partial<Settings> | null): value is Partial<Settings> {
+  return value !== null &&
+    (missingActiveConnection(value) || typeof value.onboardingDone !== 'boolean' || hasPlaintextCredentials(value));
+}
+
+function upgrade(value: Partial<Settings>): Partial<Settings> {
+  const { provider } = value;
+  const connections = provider && missingActiveConnection(value)
+    ? { ...value.connections, [provider.id]: provider }
+    : value.connections;
+  const onboardingDone = typeof value.onboardingDone === 'boolean'
+    ? value.onboardingDone
+    : Object.keys(connections ?? {}).length > 0;
+  return { ...value, connections, onboardingDone };
 }
 
 function readSettings(value: Partial<Settings> | null): Promise<Settings> {
-  return decryptSettings(normalizeSettings(value, detectBrowserUiLanguage()));
+  return decryptSettings(normalizeSettings(needsUpgrade(value) ? upgrade(value) : value, detectBrowserUiLanguage()));
 }
 
 async function writeSettings(next: Settings): Promise<Settings> {
@@ -66,9 +94,10 @@ export function withSettingsLock<T>(run: () => Promise<T>): Promise<T> {
  */
 async function mutateSettings(change: (current: Settings) => Settings): Promise<Settings> {
   return withSettingsLock(async () => {
-    const current = await readSettings(await item().getValue());
+    const stored = await item().getValue();
+    const current = await readSettings(stored);
     const next = change(current);
-    return next !== current ? writeSettings(next) : current;
+    return next !== current || needsUpgrade(stored) ? writeSettings(next) : current;
   });
 }
 
