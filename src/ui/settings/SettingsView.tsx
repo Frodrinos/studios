@@ -348,16 +348,17 @@ export function SettingsView({
     providerAdapter,
     onAuthPending: () => setAddOpen(true),
     onAuthError: () => setAddOpen(true),
-    onAuthSucceeded: ({ provider, isFirstSignIn, settings: normalized }) => {
+    // React only to a sign-in that finishes while Settings is open. The stored "succeeded" status outlives
+    // the sign-in, and on mount the load below already shows the saved connection and the welcome.
+    onAuthSucceeded: ({ provider, fromWatch, settings: normalized }) => {
+      if (!fromWatch) return;
       if (provider === 'chatgpt') {
         void providerAdapter.getChatGptAccountInfo().then((account) => {
           if (!mountedRef.current) return;
           setBaseSettings(normalized);
           setChatGptAccount(account);
           setAddOpen(listConnections(normalized).length === 0);
-          setShowChatGptWelcome(
-            Boolean(normalized.connections.chatgpt) && (isFirstSignIn || !account.seenWelcome),
-          );
+          setShowChatGptWelcome(Boolean(normalized.connections.chatgpt) && !account.seenWelcome);
           if (normalized.connections.chatgpt) askConsent('chatgpt');
         });
       } else {
