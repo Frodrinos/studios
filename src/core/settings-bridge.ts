@@ -25,7 +25,11 @@ export function serveSettingsPort(port: BridgePort, backend: SettingsBackend = s
       close();
     }
   };
-  const unwatch = backend.watch(send);
+  let sentChange = false;
+  const unwatch = backend.watch((settings) => {
+    sentChange = true;
+    send(settings);
+  });
   const onMessage = (value: unknown) => {
     const message = value as Partial<SettingsPortRequest> | null;
     if (closed || message?.type !== 'update') return;
@@ -41,5 +45,7 @@ export function serveSettingsPort(port: BridgePort, backend: SettingsBackend = s
   };
   port.onMessage.addListener(onMessage);
   port.onDisconnect.addListener(close);
-  void backend.get().then(send, () => {});
+  void backend.get().then((settings) => {
+    if (!sentChange) send(settings);
+  }, () => {});
 }

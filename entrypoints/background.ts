@@ -12,14 +12,16 @@ import type {
 } from '@/src/core/runtime-messages';
 import { isMeetUrl, MEET_TABS } from '@/src/core/runtime-messages';
 import { serveSettingsPort } from '@/src/core/settings-bridge';
-import { getSettings, restrictStorageToTrustedContexts, updateConnection, watchSettings } from '@/src/core/settings';
+import {
+  getSettings, migrateLegacySettings, restrictStorageToTrustedContexts, updateConnection, watchSettings,
+} from '@/src/core/settings';
 import { createUpdateDeferral } from '@/src/core/update-deferral';
 import {
   createBackgroundAuthController,
   isTrustedExtensionSender,
   openSettingsPopup,
 } from '@/src/providers/auth-controller';
-import { getAuthState } from '@/src/providers/chatgpt-accounts';
+import { migrateLegacyChatGptAuth } from '@/src/providers/chatgpt-accounts';
 import { ensureFreshChatGptConfig } from '@/src/providers/chatgpt-auth';
 import {
   clearChatGptTabUsage,
@@ -36,9 +38,8 @@ import { createGeneratePortServer, gateError } from '@/src/providers/port-server
 type Reply = (response: unknown) => void;
 
 export default defineBackground(() => {
-  // Reading these records migrates installations that still have plaintext credentials.
   void restrictStorageToTrustedContexts()
-    .then(() => Promise.all([getSettings(), getAuthState()]))
+    .then(() => Promise.all([migrateLegacySettings(), migrateLegacyChatGptAuth()]))
     .catch(() => console.warn('[suflyor] Could not migrate saved credentials'));
 
   browser.runtime.onInstalled.addListener(({ reason }) => {

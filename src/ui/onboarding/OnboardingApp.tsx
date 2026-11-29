@@ -341,9 +341,9 @@ export function OnboardingApp({
       data-sf-step={step}
       data-sf-motion={settings.animations ? undefined : 'off'}
       style={{ color: 'var(--sf-text)' }}
-      className="sf-page-backdrop flex min-h-screen flex-col items-center justify-center px-4 py-8 font-sans"
+      className="sf-page-backdrop flex min-h-screen flex-col items-center justify-center px-4 pt-8 pb-16 font-sans"
     >
-      <div className="flex w-full max-w-[540px] flex-col gap-5">
+      <div className="relative flex w-full max-w-[540px] flex-col gap-5">
         {/* Skip is hidden on the final step. */}
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -714,7 +714,11 @@ export function OnboardingApp({
           </footer>
         </section>
 
-        <StatusDecorativeFooter awake={hasConnection || step === 'done'} />
+        {/* The waves hang under the card inside the page's bottom padding: out of the layout, so they never
+            add height or a scrollbar, and the padding keeps them clear of the card when the page scrolls. */}
+        <div className="pointer-events-none absolute inset-x-0 top-full mt-4">
+          <StatusDecorativeFooter awake={hasConnection || step === 'done'} />
+        </div>
       </div>
     </main>
   );

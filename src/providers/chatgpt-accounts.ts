@@ -98,8 +98,11 @@ async function mutateAuthState(change: (current: ChatGptAuthState | null | undef
 }
 
 export async function getAuthState() {
-  const stored = await authItem().getValue();
-  return isLegacyAuthState(stored) ? mutateAuthState((state) => state).catch(() => stored) : readAuthState(stored);
+  return readAuthState(await authItem().getValue());
+}
+
+export async function migrateLegacyChatGptAuth(): Promise<void> {
+  if (isLegacyAuthState(await authItem().getValue())) await mutateAuthState((state) => state);
 }
 
 export function registrationProfiles(state: ChatGptAuthState): Record<string, ChatGptProfile> {

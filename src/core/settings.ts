@@ -36,10 +36,11 @@ function item(): WxtStorageItem<Partial<Settings> | null, Record<string, unknown
 }
 
 export async function getSettings(): Promise<Settings> {
-  const stored = await item().getValue();
-  // A failed upgrade (the credential key cannot be stored) still reads the old format.
-  if (!needsUpgrade(stored)) return readSettings(stored);
-  return mutateSettings((current) => current).catch(() => readSettings(stored));
+  return readSettings(await item().getValue());
+}
+
+export async function migrateLegacySettings(): Promise<void> {
+  if (needsUpgrade(await item().getValue())) await mutateSettings((current) => current);
 }
 
 function missingActiveConnection(value: Partial<Settings>): boolean {
@@ -48,8 +49,7 @@ function missingActiveConnection(value: Partial<Settings>): boolean {
 
 /**
  * Settings written by older builds that the current reader would lose: the active provider without
- * a saved connection, no onboardingDone flag, or plaintext credentials. Reading them writes them
- * back in the current format.
+ * a saved connection, no onboardingDone flag, or plaintext credentials.
  */
 function needsUpgrade(value: Partial<Settings> | null): value is Partial<Settings> {
   return value !== null &&

@@ -10,9 +10,12 @@
 :root {
   /* Canvas and surfaces */
   --sf-page-bg: #f6f4fc;
-  --sf-page-mesh:
+  /* The full-page backdrop keeps only the top glows: a fixed-size glow low on a tall page reads as a stray spot. */
+  --sf-page-aurora:
     radial-gradient(720px 380px at 12% -6%, rgba(124, 58, 237, 0.13), transparent 68%),
-    radial-gradient(600px 340px at 88% 4%, rgba(217, 70, 239, 0.09), transparent 66%),
+    radial-gradient(600px 340px at 88% 4%, rgba(217, 70, 239, 0.09), transparent 66%);
+  --sf-page-mesh:
+    var(--sf-page-aurora),
     radial-gradient(500px 300px at 52% 82%, rgba(13, 148, 136, 0.07), transparent 64%);
   --sf-surface-elevated: linear-gradient(180deg, #ffffff 0%, #faf8ff 100%);
   --sf-hero-bg: linear-gradient(
@@ -85,9 +88,11 @@
   :host,
   :root {
     --sf-page-bg: #0b0a14;
-    --sf-page-mesh:
+    --sf-page-aurora:
       radial-gradient(720px 380px at 14% -6%, rgba(139, 92, 246, 0.19), transparent 68%),
-      radial-gradient(580px 340px at 88% 6%, rgba(232, 121, 249, 0.12), transparent 66%),
+      radial-gradient(580px 340px at 88% 6%, rgba(232, 121, 249, 0.12), transparent 66%);
+    --sf-page-mesh:
+      var(--sf-page-aurora),
       radial-gradient(480px 280px at 50% 82%, rgba(45, 212, 191, 0.09), transparent 64%);
     --sf-surface-elevated: linear-gradient(180deg, #19162d 0%, #121021 100%);
     --sf-hero-bg: linear-gradient(
@@ -204,7 +209,7 @@ body {
   inset: -12%;
   z-index: -1;
   pointer-events: none;
-  background-image: var(--sf-page-mesh);
+  background-image: var(--sf-page-aurora);
   will-change: transform;
   animation: sf-aurora-orb 18s ease-in-out infinite;
 }
@@ -516,6 +521,14 @@ body {
     radial-gradient(40% 52% at 80% 68%, var(--sf-footer-mist-c), transparent 100%);
   will-change: transform, opacity;
   animation: sf-footer-mist-breathe 9s ease-in-out infinite;
+}
+
+/* The mist and shimmer glows reach past the footer box; fade them out before its edge instead of cutting
+   them off with a hard line where the footer sits above the page background. */
+.sf-footer-mist,
+.sf-footer-shimmer {
+  -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 60%, transparent 100%);
 }
 
 .sf-footer-wave {

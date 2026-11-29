@@ -289,39 +289,44 @@ export function ConnectAiStep({
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5" data-sf-onboarding-chatgpt="true">
-        <button
-          type="button"
-          data-oai-siwc-button=""
-          disabled={chatGptBusy}
-          onClick={() => void handleChatGptSignIn()}
-          className="sf-chatgpt-btn flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-full px-4 text-[14px] font-medium disabled:opacity-50"
-        >
-          <ChatGptIcon size={18} />
-          <span>{chatGptBusy ? opts.chatgpt.signingIn : opts.chatgpt.continueButton}</span>
-        </button>
-        <p className="text-center text-[11.5px] text-[var(--sf-text-muted)]">{copy.chatgptHint}</p>
-        {chatGptBusy && (
-          <button
-            type="button"
-            onClick={() => void handleChatGptCancel()}
-            className="self-center text-[12px] text-[var(--sf-text-muted)] underline hover:text-[var(--sf-text-strong)]"
-          >
-            {opts.chatgpt.cancelSignIn}
-          </button>
-        )}
-        {chatGptErrorCode && (
-          <p role="alert" className="text-[12px]" style={{ color: 'var(--sf-danger-text)' }}>
-            {mapChatGptAuthError(chatGptErrorCode, strings)}
-          </p>
-        )}
-      </div>
+      {/* Settings hides the ChatGPT sign-in once ChatGPT is connected; so does onboarding. */}
+      {activeProvider?.id !== 'chatgpt' && (
+        <>
+          <div className="flex flex-col gap-1.5" data-sf-onboarding-chatgpt="true">
+            <button
+              type="button"
+              data-oai-siwc-button=""
+              disabled={chatGptBusy}
+              onClick={() => void handleChatGptSignIn()}
+              className="sf-chatgpt-btn flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-full px-4 text-[14px] font-medium disabled:opacity-50"
+            >
+              <ChatGptIcon size={18} />
+              <span>{chatGptBusy ? opts.chatgpt.signingIn : opts.chatgpt.continueButton}</span>
+            </button>
+            <p className="text-center text-[11.5px] text-[var(--sf-text-muted)]">{copy.chatgptHint}</p>
+            {chatGptBusy && (
+              <button
+                type="button"
+                onClick={() => void handleChatGptCancel()}
+                className="self-center text-[12px] text-[var(--sf-text-muted)] underline hover:text-[var(--sf-text-strong)]"
+              >
+                {opts.chatgpt.cancelSignIn}
+              </button>
+            )}
+            {chatGptErrorCode && (
+              <p role="alert" className="text-[12px]" style={{ color: 'var(--sf-danger-text)' }}>
+                {mapChatGptAuthError(chatGptErrorCode, strings)}
+              </p>
+            )}
+          </div>
 
-      <div className="flex items-center gap-2.5 text-[11px] text-[var(--sf-text-faint)]">
-        <span style={{ backgroundColor: 'var(--sf-border-subtle)' }} className="h-px flex-1" />
-        <span>{copy.orDivider}</span>
-        <span style={{ backgroundColor: 'var(--sf-border-subtle)' }} className="h-px flex-1" />
-      </div>
+          <div className="flex items-center gap-2.5 text-[11px] text-[var(--sf-text-faint)]">
+            <span style={{ backgroundColor: 'var(--sf-border-subtle)' }} className="h-px flex-1" />
+            <span>{copy.orDivider}</span>
+            <span style={{ backgroundColor: 'var(--sf-border-subtle)' }} className="h-px flex-1" />
+          </div>
+        </>
+      )}
 
       <div
         data-sf-onboarding-gemini="true"
