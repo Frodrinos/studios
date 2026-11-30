@@ -253,6 +253,6 @@ export async function restrictStorageToTrustedContexts(): Promise<void> {
   try {
     await browser.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
   } catch (error) {
-    console.error('[suflyor] could not restrict storage access', error);
+    console.error('[Studios] could not restrict storage access', error);
   }
 }

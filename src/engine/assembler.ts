@@ -75,7 +75,7 @@ export function createUtteranceAssembler(options: UtteranceAssemblerOptions = {}
       try {
         listener(snapshot);
       } catch (error) {
-        console.error('[suflyor] utterance listener failed', error);
+        console.error('[Studios] utterance listener failed', error);
       }
     }
   };

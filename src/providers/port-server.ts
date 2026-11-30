@@ -90,7 +90,7 @@ export interface GeneratePortServerOptions {
 }
 
 function runSideEffect(label: string, effect: () => Promise<void> | void) {
-  void Promise.resolve().then(effect).catch(() => console.warn(`[suflyor] ${label} failed`));
+  void Promise.resolve().then(effect).catch(() => console.warn(`[Studios] ${label} failed`));
 }
 
 export type GenerationSettings = Pick<Settings, 'provider' | 'consents'>;
@@ -155,7 +155,7 @@ export function createGeneratePortServer(
       try {
         port.postMessage(message);
       } catch {
-        console.warn('[suflyor] Could not deliver a generation chunk');
+        console.warn('[Studios] Could not deliver a generation chunk');
         stop();
       }
     }
@@ -163,7 +163,7 @@ export function createGeneratePortServer(
     function sendError(id: string, error: ProviderError, stage: string) {
       if (signal.aborted) return;
       const reason = error.reason === 'host-permission' ? 'host permission missing' : error.code;
-      console.warn(`[suflyor] ${stage} failed (${reason}${error.detail ? `, ${error.detail}` : ''})`);
+      console.warn(`[Studios] ${stage} failed (${reason}${error.detail ? `, ${error.detail}` : ''})`);
       send({ requestId: id, chunk: { type: 'error', error } });
     }
 

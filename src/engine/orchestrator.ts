@@ -141,7 +141,7 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
       try {
         listener(event);
       } catch (error) {
-        console.error('[suflyor] answer listener failed', error);
+        console.error('[Studios] answer listener failed', error);
       }
     }
   };
@@ -270,7 +270,7 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
 
     const fail = (error: ProviderError) => {
       // A waiting candidate fails unseen: the answer on screen is worth more than its error.
-      if (!run.shown) console.warn(`[suflyor] A superseding answer failed (${error.code})`);
+      if (!run.shown) console.warn(`[Studios] A superseding answer failed (${error.code})`);
       endRun(run, { type: 'error', answerId: run.id, error }, true);
     };
 

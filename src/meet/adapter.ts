@@ -131,7 +131,7 @@ function observeCaptions(
     try {
       onEvent(event);
     } catch (error) {
-      console.error('[suflyor] caption listener failed', error);
+      console.error('[Studios] caption listener failed', error);
     }
   };
 

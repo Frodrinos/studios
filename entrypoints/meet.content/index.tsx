@@ -217,7 +217,7 @@ export default defineContentScript({
       },
       settingsStore,
     ).catch((error: unknown) => {
-      console.error('[suflyor] overlay failed to mount', error);
+      console.error('[Studios] overlay failed to mount', error);
       teardown();
       return null;
     });

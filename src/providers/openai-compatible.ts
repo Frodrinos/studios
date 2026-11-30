@@ -66,7 +66,7 @@ export function createOpenAICompatible(config: ProviderConfig & { id: Compatible
   const headers: Record<string, string> = {};
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   if (isOpenRouter) {
-    headers['HTTP-Referer'] = 'https://github.com/Frodrinos/suflyor';
+    headers['HTTP-Referer'] = 'https://github.com/Frodrinos/studios';
     headers['X-Title'] = 'Studios';
   }
   // Groq and OpenRouter send usage automatically. Custom endpoints may reject stream_options.

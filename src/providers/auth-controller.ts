@@ -175,7 +175,7 @@ export function createBackgroundAuthController() {
         candidate.model = catalog[0]!.id;
       }
     } catch {
-      if (!signal.aborted) console.warn('[suflyor] Could not load the ChatGPT model catalog after sign-in');
+      if (!signal.aborted) console.warn('[Studios] Could not load the ChatGPT model catalog after sign-in');
     }
     return candidate;
   }
@@ -209,7 +209,7 @@ export function createBackgroundAuthController() {
         });
         await clearFlow(flow);
       });
-    })().catch(fail).catch(() => console.warn('[suflyor] Could not save the ChatGPT sign-in result'));
+    })().catch(fail).catch(() => console.warn('[Studios] Could not save the ChatGPT sign-in result'));
   }
 
   async function captureCallback(flow: ChatGptSignInFlow, url: string | undefined) {

@@ -40,7 +40,7 @@ type Reply = (response: unknown) => void;
 export default defineBackground(() => {
   void restrictStorageToTrustedContexts()
     .then(() => Promise.all([migrateLegacySettings(), migrateLegacyChatGptAuth()]))
-    .catch(() => console.warn('[suflyor] Could not migrate saved credentials'));
+    .catch(() => console.warn('[Studios] Could not migrate saved credentials'));
 
   browser.runtime.onInstalled.addListener(({ reason }) => {
     if (reason === 'install') {
@@ -49,7 +49,7 @@ export default defineBackground(() => {
   });
 
   const authController = createBackgroundAuthController();
-  const reportAuthFailure = () => console.warn('[suflyor] Could not update background sign-in state');
+  const reportAuthFailure = () => console.warn('[Studios] Could not update background sign-in state');
 
   // Refuses every generation unless the active connection has consent.
   const serveGenerate = createGeneratePortServer(() => getSettings(), {
@@ -196,7 +196,7 @@ async function refreshChatGptCredentials(): Promise<ChatGptRefreshResponse> {
     return { ok: true };
   } catch (cause) {
     const { error } = asProviderFailure(cause);
-    console.warn(`[suflyor] ChatGPT credential refresh failed (${error.code})`);
+    console.warn(`[Studios] ChatGPT credential refresh failed (${error.code})`);
     return { ok: false, error };
   }
 }

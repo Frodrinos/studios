@@ -30,8 +30,8 @@ export function createPipelineTrace({ enabled, log }: PipelineTraceOptions): Pip
     enabled,
     log(label, data) {
       if (!enabled) return;
-      if (data === undefined) write('[suflyor]', label);
-      else write('[suflyor]', label, data);
+      if (data === undefined) write('[Studios]', label);
+      else write('[Studios]', label, data);
     },
     text,
     name: (value) => (import.meta.env.DEV ? value : undefined),
