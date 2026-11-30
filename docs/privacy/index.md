@@ -10,8 +10,7 @@ permalink: /privacy/
 
 Effective November 30, 2026. Developer [Frodrinos](https://github.com/Frodrinos).
 
-## What happens when you agree
-{: #what-happens-when-you-agree }
+<h2 id="what-happens-when-you-agree">What happens when you agree</h2>
 
 By selecting Agree, you allow Studios to read captions in Google Meet and use the active AI connection to suggest answers. This includes automatic requests while automatic answers are on.
 
