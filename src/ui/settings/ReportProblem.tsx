@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CheckIcon, CopyIcon } from '@/src/ui/components/icons';
+import { CheckIcon, CopyIcon, ExternalLinkIcon } from '@/src/ui/components/icons';
 import type { SettingsSurfaceStrings } from '@/src/ui/i18n';
 import { buildDiagnosticsReport, SUPPORT_EMAIL, SUPPORT_ISSUES_URL } from './diagnostics';
 
@@ -62,21 +62,20 @@ export function ReportProblem({ strings, buildReport = buildDiagnosticsReport }:
           <a href={`mailto:${SUPPORT_EMAIL}`} data-sf-report-email="true" className={LINK_CLASS}>
             {SUPPORT_EMAIL}
           </a>
-          {SUPPORT_ISSUES_URL && (
-            <>
-              {' · '}
-              <a
-                href={SUPPORT_ISSUES_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-sf-report-issues="true"
-                className={LINK_CLASS}
-              >
-                {strings.issuesLink}
-              </a>
-            </>
-          )}
         </p>
+        {/* Its own line: next to the email it wraps anyway and leaves a separator hanging. */}
+        {SUPPORT_ISSUES_URL && (
+          <a
+            href={SUPPORT_ISSUES_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-sf-report-issues="true"
+            className={`${LINK_CLASS} mt-0.5 inline-flex items-center gap-1 text-[12px] leading-snug`}
+          >
+            <span>{strings.issuesLink}</span>
+            <ExternalLinkIcon />
+          </a>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <button

@@ -74,4 +74,4 @@ Studios will comply with the Chrome Web Store User Data Policy, including its Li
 
 ## Changes and contact
 
-We post changes on this page and update the effective date. For privacy questions or support, write to [kerquismanagment@gmail.com](mailto:kerquismanagment@gmail.com). Leave credentials and meeting text out of your message.
+We post changes on this page and update the effective date. For privacy questions or support, write to [kerquismanagment@gmail.com](mailto:kerquismanagment@gmail.com). You can also report bugs in [GitHub Issues](https://github.com/Frodrinos/studios/issues). Issues are public, so anyone can read them. Leave credentials, API keys and meeting text out of emails and issues.

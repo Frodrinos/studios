@@ -5,7 +5,8 @@
 A Chrome extension for Google Meet. It reads Meet's live captions, notices questions addressed to you and shows a
 short answer in a small overlay on top of the call.
 
-Answers come from the AI service you connect. Studios has no server of its own and collects no telemetry.
+**Free and open source.** No payments, no servers of its own, no telemetry. Answers come from the AI service you
+connect.
 
 ## Features
 
@@ -37,6 +38,11 @@ Built with [WXT](https://wxt.dev), TypeScript, React and Tailwind CSS.
 ## Privacy
 
 Read the [privacy policy](docs/privacy/index.md) in English, Russian or Ukrainian.
+
+## Bug reports
+
+Open an issue in [GitHub Issues](https://github.com/Frodrinos/studios/issues). Issues are public: leave meeting text,
+API keys and other credentials out of them.
 
 ## License
 

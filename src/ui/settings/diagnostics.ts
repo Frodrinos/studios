@@ -9,8 +9,8 @@ import { getProviderPreset } from '@/src/ui/provider-adapter';
 
 /** Where people write about a problem (Settings → Report a problem). */
 export const SUPPORT_EMAIL = 'kerquismanagment@gmail.com';
-/** GitHub Issues of the public repository. Empty until it exists: the link is not shown. */
-export const SUPPORT_ISSUES_URL: string = '';
+/** GitHub Issues of the public repository. The link is not shown while this is empty. */
+export const SUPPORT_ISSUES_URL: string = 'https://github.com/Frodrinos/studios/issues';
 
 /** Only called by the popup, when "Copy report data" is pressed. */
 export async function buildDiagnosticsReport(): Promise<string> {
