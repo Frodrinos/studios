@@ -6,7 +6,7 @@ permalink: /privacy/
 
 # Studios privacy policy
 
-[Русский](ru/) · [Українська](uk/)
+[Русский](ru.md) · [Українська](uk.md)
 
 Effective November 30, 2026. Developer [Frodrinos](https://github.com/Frodrinos).
 

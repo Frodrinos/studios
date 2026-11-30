@@ -6,7 +6,7 @@ permalink: /privacy/uk/
 
 # Політика конфіденційності Studios
 
-[English](../) · [Русский](../ru/)
+[English](index.md) · [Русский](ru.md)
 
 Чинна з 30 листопада 2026 року. Розробник — [Frodrinos](https://github.com/Frodrinos).
 
