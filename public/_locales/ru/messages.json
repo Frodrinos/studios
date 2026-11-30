@@ -1,6 +1,6 @@
 {
   "extensionName": { "message": "Studios" },
-  "extensionDescription": { "message": "ИИ-помощник для звонков в Google Meet. Подсказывает ответы на русском и украинском по субтитрам в реальном времени." },
+  "extensionDescription": { "message": "Личный ИИ-помощник для Google Meet™: подсказывает ответы по живым субтитрам на русском и украинском через ваш ИИ." },
   "actionTitle": { "message": "Studios — ИИ-помощник для Google Meet" },
   "toggleOverlayCommand": { "message": "Показать или скрыть панель ответов" },
   "answerLatestCommand": { "message": "Ответить на последнюю реплику" }

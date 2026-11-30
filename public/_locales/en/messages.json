@@ -1,6 +1,6 @@
 {
   "extensionName": { "message": "Studios" },
-  "extensionDescription": { "message": "An AI assistant for Google Meet calls: suggests answers from live captions in Russian and Ukrainian." },
+  "extensionDescription": { "message": "Private AI assistant for Google Meet™: suggests answers from live captions in Russian and Ukrainian with your own AI." },
   "actionTitle": { "message": "Studios — AI assistant for Google Meet" },
   "toggleOverlayCommand": { "message": "Show or hide the answer overlay" },
   "answerLatestCommand": { "message": "Answer the latest phrase now" }
