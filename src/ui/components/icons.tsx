@@ -91,10 +91,24 @@ export const ChevronIcon = ({ open }: { open: boolean }) => (
   </svg>
 );
 
+/**
+ * Trails link and button text. The wrapper is one text line tall and the icon sits on that line's
+ * baseline, centred on the cap height. Centring the bare icon in a flex row lands it up to a pixel
+ * off the text, because the browser rounds where the glyphs sit inside their line box.
+ */
 export const ExternalLinkIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M6.5 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3M9.5 2.5h4v4M13.5 2.5 7 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
+  <span data-sf-external-link-icon="true" aria-hidden="true" className="block shrink-0">
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      className="inline align-[calc(0.5cap-6px)]"
+    >
+      <path d="M6.5 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3M9.5 2.5h4v4M13.5 2.5 7 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  </span>
 );
 
 export const SearchIcon = ({ size = 14 }: { size?: number }) => (
