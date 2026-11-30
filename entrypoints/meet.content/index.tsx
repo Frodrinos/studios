@@ -243,7 +243,7 @@ export default defineContentScript({
           trace('command', msg.command);
           if (msg.command === 'answer-latest') session?.orchestrator.answerLatest();
           if (msg.command === 'toggle-overlay' && settingsReady) {
-            void settingsStore.update({ overlay: { ...settings.overlay, hidden: !settings.overlay.hidden } });
+            void settingsStore.update({ overlay: { hidden: !settings.overlay.hidden } });
           }
       }
     }

@@ -21,6 +21,7 @@ import {
   withdrawConsent,
 } from '@/src/core/settings';
 import type { SettingsBackend } from '@/src/core/remote-settings-store';
+import { applySettingsPatch } from '@/src/core/settings-pure';
 
 export type SettingsStoreAdapter = SettingsBackend;
 
@@ -60,4 +61,4 @@ export const defaultConnectionStore: ConnectionStoreAdapter = {
   withdrawConsent,
 };
 
-export { getDefaultSettings, listConnections, normalizeSettings };
+export { applySettingsPatch, getDefaultSettings, listConnections, normalizeSettings };

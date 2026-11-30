@@ -695,9 +695,8 @@ export function PopupApp({
                 label={strings.popup.overlayVisibleLabel}
                 checked={!settings.overlay.hidden}
                 onChange={(visible) => {
-                  const overlay = { ...settings.overlay, hidden: !visible };
-                  setSettings((prev) => ({ ...prev, overlay }));
-                  void settingsStore.update({ overlay });
+                  setSettings((prev) => ({ ...prev, overlay: { ...prev.overlay, hidden: !visible } }));
+                  void settingsStore.update({ overlay: { hidden: !visible } });
                 }}
               />
               <Collapsible open={settings.overlay.hidden && toggleShortcut !== null} animate={settingsLoaded}>

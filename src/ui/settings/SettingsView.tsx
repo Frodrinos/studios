@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { consentState } from '@/src/core/consent';
-import type { ModelInfo, ProviderError, ProviderId, Settings } from '@/src/core/contracts';
+import type { ModelInfo, ProviderError, ProviderId, Settings, SettingsPatch } from '@/src/core/contracts';
 import {
   CHATGPT_RUNTIME_ORIGINS,
   type ChatGptAccountInfo,
@@ -42,6 +42,7 @@ import {
 } from '@/src/ui/provider-adapter';
 import { mapChatGptAuthError, useProviderConnect } from '@/src/ui/use-provider-connect';
 import {
+  applySettingsPatch,
   defaultConnectionStore,
   defaultSettingsStore,
   getDefaultSettings,
@@ -249,9 +250,11 @@ export function SettingsView({
   const pendingEditsRef = useRef(new Map<number, PendingEdit>());
   const nextEditIdRef = useRef(0);
 
+  // Overlay patches carry only the fields that change; the store merges them atomically, so saves can
+  // run at once and a Meet drag landing in between is never reverted.
   const persistPatch = useCallback(
-    async (patch: Partial<Settings>) => {
-      const edit: PendingEdit = (settings) => ({ ...settings, ...patch });
+    async (patch: SettingsPatch) => {
+      const edit: PendingEdit = (settings) => applySettingsPatch(settings, patch);
       const editId = nextEditIdRef.current++;
       pendingEditsRef.current.set(editId, edit);
       setBaseSettings(edit);
@@ -276,39 +279,6 @@ export function SettingsView({
     [settingsStore, onLanguageChange, showSavedToast, showSaveErrorToast],
   );
 
-  // Overlay saves read and write the whole overlay object, so they run one at a time. Two at once (a font
-  // size click while the opacity save is in flight) would both read the old overlay, and the later write
-  // would revert the earlier change.
-  const overlaySaveRef = useRef<Promise<void>>(Promise.resolve());
-  const persistOverlayPatch = useCallback(
-    (patch: Partial<Settings['overlay']>): Promise<void> => {
-      const edit: PendingEdit = (settings) => ({ ...settings, overlay: { ...settings.overlay, ...patch } });
-      const editId = nextEditIdRef.current++;
-      pendingEditsRef.current.set(editId, edit);
-      setBaseSettings(edit);
-      const save = overlaySaveRef.current.then(async () => {
-        let updated: Settings;
-        try {
-          // Re-read current overlay before merging so external drag/resize/Aa edits are never reverted.
-          const latest = normalizeSettings(await settingsStore.get());
-          updated = normalizeSettings(await settingsStore.update({ overlay: { ...latest.overlay, ...patch } }));
-        } catch {
-          showSaveErrorToast();
-          return;
-        } finally {
-          pendingEditsRef.current.delete(editId);
-        }
-        if (mountedRef.current) {
-          setBaseSettings(withPendingEdits(updated, pendingEditsRef.current));
-          showSavedToast();
-        }
-      });
-      overlaySaveRef.current = save;
-      return save;
-    },
-    [settingsStore, showSavedToast, showSaveErrorToast],
-  );
-
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -329,9 +299,7 @@ export function SettingsView({
         if (pendingOpacityRef.current !== null) {
           const opacity = pendingOpacityRef.current;
           pendingOpacityRef.current = null;
-          void settingsStore.get().then((latest) =>
-            settingsStore.update({ overlay: { ...normalizeSettings(latest).overlay, opacity } }),
-          );
+          void settingsStore.update({ overlay: { opacity } });
         }
       }
     };
@@ -759,7 +727,7 @@ export function SettingsView({
       pendingOpacityRef.current = null;
       if (toSave === null) return;
       setOpacityDraft(null);
-      void persistOverlayPatch({ opacity: toSave });
+      void persistPatch({ overlay: { opacity: toSave } });
     }, OPACITY_DEBOUNCE_MS);
   };
 
@@ -891,7 +859,7 @@ export function SettingsView({
       <Toggle
         label={opts.overlayVisibleLabel}
         checked={!baseSettings.overlay.hidden}
-        onChange={(visible) => void persistOverlayPatch({ hidden: !visible })}
+        onChange={(visible) => void persistPatch({ overlay: { hidden: !visible } })}
       />
       <div className="flex flex-col gap-3.5 pt-0.5">
         <OpacitySlider
@@ -907,8 +875,10 @@ export function SettingsView({
           min={OVERLAY_MIN_FONT_SIZE}
           max={OVERLAY_MAX_FONT_SIZE}
           onChange={(fontSize) =>
-            void persistOverlayPatch({
-              fontSize: Math.round(clampNumber(fontSize, OVERLAY_MIN_FONT_SIZE, OVERLAY_MAX_FONT_SIZE)),
+            void persistPatch({
+              overlay: {
+                fontSize: Math.round(clampNumber(fontSize, OVERLAY_MIN_FONT_SIZE, OVERLAY_MAX_FONT_SIZE)),
+              },
             })
           }
         />

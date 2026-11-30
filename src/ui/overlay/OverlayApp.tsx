@@ -244,12 +244,16 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
     };
   }, []);
 
+  // Saves only the changed fields: the store merges them into the stored overlay, so a popup edit of
+  // another field that this page has not received yet is kept.
   const persistOverlay = useCallback(
-    (nextOverlay: OverlaySettings) => {
+    (patch: Partial<OverlaySettings>) => {
       const vp = getViewport();
-      const clamped = clampOverlayRect(nextOverlay, vp.width, vp.height);
+      const clamped = clampOverlayRect({ ...settingsRef.current.overlay, ...patch }, vp.width, vp.height);
       setSettings((prev) => ({ ...prev, overlay: clamped }));
-      void settingsStore.update({ overlay: clamped });
+      const keys = Object.keys(patch) as Array<keyof OverlaySettings>;
+      const changed = Object.fromEntries(keys.map((key) => [key, clamped[key]])) as Partial<OverlaySettings>;
+      void settingsStore.update({ overlay: changed });
     },
     [settingsStore],
   );
@@ -357,7 +361,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
       setDraftOpacity(null);
       if (value === null || value === undefined) return;
       if (value !== settingsRef.current.overlay.opacity) {
-        persistOverlay({ ...settingsRef.current.overlay, opacity: value });
+        persistOverlay({ opacity: value });
       }
     },
     [persistOverlay],
@@ -445,7 +449,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
         },
         (reason) => {
           if (reason !== 'unmount' && (latest.x !== origin.x || latest.y !== origin.y)) {
-            persistOverlay(latest);
+            persistOverlay({ x: latest.x, y: latest.y });
           }
         },
       );
@@ -481,7 +485,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
         },
         (reason) => {
           if (reason !== 'unmount' && (latest.width !== origin.width || latest.height !== origin.height)) {
-            persistOverlay(latest);
+            persistOverlay({ x: latest.x, y: latest.y, width: latest.width, height: latest.height });
           }
         },
       );
@@ -520,7 +524,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
           if (reason === 'unmount') return;
           if (moved) {
             suppressPillClickRef.current = true;
-            if (latest.x !== origin.x || latest.y !== origin.y) persistOverlay(latest);
+            if (latest.x !== origin.x || latest.y !== origin.y) persistOverlay({ x: latest.x, y: latest.y });
           }
         },
       );
@@ -554,7 +558,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
 
   const handleFontSizeChange = useCallback(
     (fontSize: number) => {
-      persistOverlay({ ...settingsRef.current.overlay, fontSize });
+      persistOverlay({ fontSize });
     },
     [persistOverlay],
   );

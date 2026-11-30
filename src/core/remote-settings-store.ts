@@ -7,10 +7,11 @@ import type {
   ContentSettingsPatch,
   PublicSettings,
   Settings,
+  SettingsPatch,
   SettingsPortRequest,
   SettingsPortResponse,
 } from './contracts';
-import { normalizePublicSettings, sanitizeContentPatch } from './settings-pure';
+import { applySettingsPatch, normalizePublicSettings, sanitizeContentPatch } from './settings-pure';
 
 interface PortEvent<Listener> {
   addListener(listener: Listener): void;
@@ -25,7 +26,7 @@ export interface BridgePort {
   disconnect(): void;
 }
 
-export interface SettingsBackend<S = Settings, Patch = Partial<Settings>> {
+export interface SettingsBackend<S = Settings, Patch = SettingsPatch> {
   get(): Promise<S>;
   update(patch: Patch): Promise<S>;
   watch(listener: (settings: S) => void): () => void;
@@ -108,7 +109,7 @@ export function createRemoteSettingsStore(
       const request: SettingsPortRequest = { type: 'update', patch: sanitizeContentPatch(patch) };
       ensurePort().postMessage(request);
       const base = latest ?? (await this.get());
-      latest = normalizePublicSettings({ ...base, ...request.patch });
+      latest = normalizePublicSettings(applySettingsPatch(base, request.patch));
       return latest;
     },
     watch(listener) {

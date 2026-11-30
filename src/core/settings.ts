@@ -5,9 +5,15 @@
  */
 import { browser, storage, type WxtStorageItem } from '#imports';
 import { createConsent } from './consent';
-import type { AnswerLanguage, ProviderConfig, ProviderId, Settings } from './contracts';
+import type { AnswerLanguage, ProviderConfig, ProviderId, Settings, SettingsPatch } from './contracts';
 import { decryptSettings, encryptSettings, hasPlaintextCredentials } from './settings-credentials';
-import { DEFAULT_SETTINGS, listConnections, normalizeSettings, resolveDefaultUiLanguage } from './settings-pure';
+import {
+  applySettingsPatch,
+  DEFAULT_SETTINGS,
+  listConnections,
+  normalizeSettings,
+  resolveDefaultUiLanguage,
+} from './settings-pure';
 
 export { DEFAULT_SETTINGS, listConnections, normalizeSettings };
 
@@ -104,11 +110,12 @@ async function mutateSettings(change: (current: Settings) => Settings): Promise<
 /**
  * Use the connection helpers below for `provider` and `connections`. A patch that sets `provider`
  * can only point at a saved connection; one that sets only `connections` re-reads the active
- * provider from it (null when it was removed).
+ * provider from it (null when it was removed). `overlay` fields merge into the stored overlay inside
+ * the lock, so send only the ones that change.
  */
-export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
+export async function updateSettings(patch: SettingsPatch): Promise<Settings> {
   return mutateSettings((current) => {
-    const next = { ...current, ...patch };
+    const next = applySettingsPatch(current, patch);
     if (patch.connections && !('provider' in patch) && current.provider) {
       next.provider = patch.connections[current.provider.id] ?? null;
     }

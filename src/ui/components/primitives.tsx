@@ -247,6 +247,7 @@ export function usePopoverPresence(
       return;
     }
     const timer = window.setTimeout(() => {
+      if (isRowsTransitionRunning(popoverRef.current)) return;
       setRendered(false);
       onExitedRef.current?.();
     }, Math.min(Math.max(duration + 60, 120), 600));

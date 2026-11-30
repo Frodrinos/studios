@@ -478,12 +478,17 @@ export type PublicSettings = Omit<Settings, 'provider' | 'connections' | 'onboar
   consented: boolean;
 };
 
+/**
+ * A settings change. `overlay` holds only the overlay fields that change: the store merges them into
+ * the stored overlay under the settings lock, so writers in different contexts (a drag in Meet, a font
+ * size click in the popup) never drop each other's fields.
+ */
+export type SettingsPatch = Partial<Omit<Settings, 'overlay'>> & { overlay?: Partial<OverlaySettings> };
+
 /** The only settings the Meet content script may change. */
-export type ContentSettingsPatch = Partial<
-  Pick<
-    Settings,
-    'overlay' | 'autoAnswer' | 'meetingTopic' | 'language' | 'answerLanguage' | 'style' | 'sensitivity'
-  >
+export type ContentSettingsPatch = Pick<
+  SettingsPatch,
+  'overlay' | 'autoAnswer' | 'meetingTopic' | 'language' | 'answerLanguage' | 'style' | 'sensitivity'
 >;
 
 /** Name of the long-lived Port the Meet content script uses for settings. */

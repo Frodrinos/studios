@@ -1,11 +1,13 @@
 import type {
   AnswerLanguage,
   ContentSettingsPatch,
+  OverlaySettings,
   ProviderConfig,
   ProviderId,
   PublicConnection,
   PublicSettings,
   Settings,
+  SettingsPatch,
 } from './contracts';
 import { hasActiveConsent, normalizeConsents } from './consent';
 
@@ -182,17 +184,28 @@ export function sanitizeContentPatch(patch: unknown): ContentSettingsPatch {
   return out as ContentSettingsPatch;
 }
 
-function sanitizeOverlay(value: Record<string, unknown>): Settings['overlay'] {
-  const base = DEFAULT_SETTINGS.overlay;
-  const clamp = (v: unknown, fallback: number, min: number, max: number) =>
-    typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
-  return {
-    x: clamp(value.x, base.x, -10_000, 10_000),
-    y: clamp(value.y, base.y, -10_000, 10_000),
-    width: clamp(value.width, base.width, 200, 4_000),
-    height: clamp(value.height, base.height, 120, 4_000),
-    opacity: clamp(value.opacity, base.opacity, 0.3, 1),
-    fontSize: clamp(value.fontSize, base.fontSize, 10, 32),
-    hidden: typeof value.hidden === 'boolean' ? value.hidden : base.hidden,
+/** Keeps the overlay fields present in `value` that have the right type, clamped to sane ranges. */
+function sanitizeOverlay(value: Record<string, unknown>): Partial<OverlaySettings> {
+  const out: Partial<OverlaySettings> = {};
+  const clamp = (key: Exclude<keyof OverlaySettings, 'hidden'>, min: number, max: number) => {
+    const v = value[key];
+    if (typeof v === 'number' && Number.isFinite(v)) out[key] = Math.min(max, Math.max(min, v));
   };
+  clamp('x', -10_000, 10_000);
+  clamp('y', -10_000, 10_000);
+  clamp('width', 200, 4_000);
+  clamp('height', 120, 4_000);
+  clamp('opacity', 0.3, 1);
+  clamp('fontSize', 10, 32);
+  if (typeof value.hidden === 'boolean') out.hidden = value.hidden;
+  return out;
+}
+
+/**
+ * Applies a settings patch: top-level fields replace, `overlay` fields merge into the current overlay.
+ * The store runs it under the settings lock; pages use it for optimistic state.
+ */
+export function applySettingsPatch<T extends Pick<Settings, 'overlay'>>(settings: T, patch: SettingsPatch): T {
+  const { overlay, ...rest } = patch;
+  return { ...settings, ...rest, overlay: overlay ? { ...settings.overlay, ...overlay } : settings.overlay } as T;
 }
