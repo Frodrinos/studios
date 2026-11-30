@@ -1,5 +1,9 @@
-/** Placeholder until the public repository hosts the privacy policy. The only place this URL lives. */
+/** Base URL for the English privacy policy and its translations on GitHub Pages. */
 export const PRIVACY_POLICY_URL = 'https://frodrinos.github.io/studios/privacy/';
+
+function consentPolicyUrl(language: 'ru' | 'uk'): string {
+  return `${PRIVACY_POLICY_URL}${language}/#what-happens-when-you-agree`;
+}
 
 export interface ConsentSurfaceStrings {
   consent: {
@@ -10,6 +14,7 @@ export interface ConsentSurfaceStrings {
     /** Ollama and other loopback endpoints: captions stay on the user's computer. */
     staysOnComputer: (service: string) => string;
     policyLink: string;
+    policyUrl: string;
     agree: string;
     /** Short UI labels around the block. */
     allow: string;
@@ -27,6 +32,7 @@ export const CONSENT_RU: ConsentSurfaceStrings = {
     staysOnDevice: (service) => `Субтитры остаются на этом устройстве (${service})`,
     staysOnComputer: (service) => `Субтитры остаются на вашем компьютере (${service})`,
     policyLink: 'Политика конфиденциальности',
+    policyUrl: consentPolicyUrl('ru'),
     agree: 'Согласиться',
     allow: 'Разрешить',
     withdraw: 'Отозвать согласие',
@@ -42,6 +48,7 @@ export const CONSENT_UK: ConsentSurfaceStrings = {
     staysOnDevice: (service) => `Субтитри залишаються на цьому пристрої (${service})`,
     staysOnComputer: (service) => `Субтитри залишаються на вашому комп’ютері (${service})`,
     policyLink: 'Політика конфіденційності',
+    policyUrl: consentPolicyUrl('uk'),
     agree: 'Погодитися',
     allow: 'Дозволити',
     withdraw: 'Відкликати згоду',

@@ -3,7 +3,7 @@ import { consentDestination } from '@/src/core/consent';
 import type { ProviderConfig } from '@/src/core/contracts';
 import { CatMascot } from '@/src/ui/components/CatMascot';
 import { ExternalLinkIcon, ProviderGlyph } from '@/src/ui/components/icons';
-import { PRIVACY_POLICY_URL, type UiStrings } from '@/src/ui/i18n';
+import type { UiStrings } from '@/src/ui/i18n';
 import { getProviderPreset } from '@/src/ui/provider-adapter';
 
 /** An endpoint as people read it: the host for HTTPS, the whole origin otherwise (plain HTTP stays visible). */
@@ -122,7 +122,7 @@ export function ConsentCard({
 
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <a
-          href={PRIVACY_POLICY_URL}
+          href={copy.policyUrl}
           target="_blank"
           rel="noopener noreferrer"
           data-sf-consent-policy="true"

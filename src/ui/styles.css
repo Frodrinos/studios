@@ -3,3 +3,5 @@
 @import "./styles/tokens.css";
 @import "./styles/shared.css";
 @import "./styles/pages.css";
+
+@source not "./**/*.{test,spec}.{ts,tsx}";

@@ -36,7 +36,7 @@ Built with [WXT](https://wxt.dev), TypeScript, React and Tailwind CSS.
 
 ## Privacy
 
-See [PRIVACY.md](PRIVACY.md).
+Read the [privacy policy](PRIVACY.md) in English, Russian or Ukrainian.
 
 ## License
 
