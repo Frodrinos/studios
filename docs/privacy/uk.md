@@ -1,5 +1,5 @@
 ---
-title: Політика конфіденційності Studios
+title: Політика конфіденційності
 lang: uk
 permalink: /privacy/uk/
 ---
