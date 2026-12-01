@@ -1,5 +1,5 @@
 ---
-title: Политика конфиденциальности Studios
+title: Политика конфиденциальности
 lang: ru
 permalink: /privacy/ru/
 ---

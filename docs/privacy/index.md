@@ -1,5 +1,5 @@
 ---
-title: Studios privacy policy
+title: Privacy policy
 lang: en
 permalink: /privacy/
 ---
