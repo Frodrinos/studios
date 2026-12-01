@@ -9,6 +9,51 @@
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
+/* ease-in-out and ease-out cut into 32 even value steps per keyframe segment. A loop the browser has to repaint
+   (SVG parts, background and text gradients) then repaints only when its value changes, a few times a second,
+   instead of on every frame. Each step moves a fraction of a pixel or shifts a shade. */
+:host,
+:root {
+  --sf-ease-in-out-stepped: linear(
+    0, 0 8.92%, 0.03125 8.92%, 0.03125 15.27%,
+    0.0625 15.27%, 0.0625 19.57%, 0.09375 19.57%, 0.09375 23.05%,
+    0.125 23.05%, 0.125 26.06%, 0.1562 26.06%, 0.1562 28.75%,
+    0.1875 28.75%, 0.1875 31.22%, 0.2188 31.22%, 0.2188 33.52%,
+    0.25 33.52%, 0.25 35.69%, 0.2812 35.69%, 0.2812 37.77%,
+    0.3125 37.77%, 0.3125 39.76%, 0.3438 39.76%, 0.3438 41.70%,
+    0.375 41.70%, 0.375 43.59%, 0.4062 43.59%, 0.4062 45.44%,
+    0.4375 45.44%, 0.4375 47.28%, 0.4688 47.28%, 0.4688 49.09%,
+    0.5 49.09%, 0.5 50.91%, 0.5312 50.91%, 0.5312 52.72%,
+    0.5625 52.72%, 0.5625 54.56%, 0.5938 54.56%, 0.5938 56.41%,
+    0.625 56.41%, 0.625 58.30%, 0.6562 58.30%, 0.6562 60.24%,
+    0.6875 60.24%, 0.6875 62.23%, 0.7188 62.23%, 0.7188 64.31%,
+    0.75 64.31%, 0.75 66.48%, 0.7812 66.48%, 0.7812 68.78%,
+    0.8125 68.78%, 0.8125 71.25%, 0.8438 71.25%, 0.8438 73.94%,
+    0.875 73.94%, 0.875 76.95%, 0.9062 76.95%, 0.9062 80.43%,
+    0.9375 80.43%, 0.9375 84.73%, 0.9688 84.73%, 0.9688 91.08%,
+    1 91.08%, 1
+  );
+  --sf-ease-out-stepped: linear(
+    0, 0 0.92%, 0.03125 0.92%, 0.03125 2.81%,
+    0.0625 2.81%, 0.0625 4.74%, 0.09375 4.74%, 0.09375 6.71%,
+    0.125 6.71%, 0.125 8.71%, 0.1562 8.71%, 0.1562 10.74%,
+    0.1875 10.74%, 0.1875 12.80%, 0.2188 12.80%, 0.2188 14.90%,
+    0.25 14.90%, 0.25 17.03%, 0.2812 17.03%, 0.2812 19.19%,
+    0.3125 19.19%, 0.3125 21.40%, 0.3438 21.40%, 0.3438 23.64%,
+    0.375 23.64%, 0.375 25.92%, 0.4062 25.92%, 0.4062 28.24%,
+    0.4375 28.24%, 0.4375 30.61%, 0.4688 30.61%, 0.4688 33.02%,
+    0.5 33.02%, 0.5 35.49%, 0.5312 35.49%, 0.5312 38.02%,
+    0.5625 38.02%, 0.5625 40.61%, 0.5938 40.61%, 0.5938 43.26%,
+    0.625 43.26%, 0.625 46.00%, 0.6562 46.00%, 0.6562 48.82%,
+    0.6875 48.82%, 0.6875 51.74%, 0.7188 51.74%, 0.7188 54.77%,
+    0.75 54.77%, 0.75 57.94%, 0.7812 57.94%, 0.7812 61.27%,
+    0.8125 61.27%, 0.8125 64.80%, 0.8438 64.80%, 0.8438 68.59%,
+    0.875 68.59%, 0.875 72.72%, 0.9062 72.72%, 0.9062 77.36%,
+    0.9375 77.36%, 0.9375 82.86%, 0.9688 82.86%, 0.9688 90.44%,
+    1 90.44%, 1
+  );
+}
+
 @keyframes sf-aurora-drift {
   0%, 100% {
     background-position: 0% 50%;
@@ -260,6 +305,12 @@
   animation: sf-pulse 1.5s ease-in-out infinite;
 }
 
+/* Inside an SVG the pulse repaints, so it steps; on HTML elements the compositor runs it smoothly. */
+svg .sf-pulse,
+svg .sf-paw-dot {
+  animation-timing-function: var(--sf-ease-in-out-stepped);
+}
+
 @keyframes sf-enter {
   from {
     opacity: 0;
@@ -322,7 +373,7 @@
 .sf-cat-breathe {
   transform-box: fill-box;
   transform-origin: center bottom;
-  animation: sf-cat-breathe 3.8s ease-in-out infinite;
+  animation: sf-cat-breathe 3.8s var(--sf-ease-in-out-stepped) infinite;
 }
 
 @keyframes sf-cat-ear-perk-l {
@@ -355,13 +406,13 @@
 .sf-cat-ear-perk-l {
   transform-box: fill-box;
   transform-origin: right bottom;
-  animation: sf-cat-ear-perk-l 4.4s ease-in-out infinite;
+  animation: sf-cat-ear-perk-l 4.4s var(--sf-ease-in-out-stepped) infinite;
 }
 
 .sf-cat-ear-perk-r {
   transform-box: fill-box;
   transform-origin: left bottom;
-  animation: sf-cat-ear-perk-r 4.4s ease-in-out infinite;
+  animation: sf-cat-ear-perk-r 4.4s var(--sf-ease-in-out-stepped) infinite;
 }
 
 /* Ear flick and a glance toward the answer when a question is detected */
@@ -424,7 +475,7 @@
 .sf-cat-blink {
   transform-box: fill-box;
   transform-origin: center;
-  animation: sf-cat-blink 4.8s ease-in-out infinite;
+  animation: sf-cat-blink 4.8s var(--sf-ease-in-out-stepped) infinite;
 }
 
 @keyframes sf-cat-tail-swish {
@@ -439,13 +490,13 @@
 .sf-cat-tail-swish {
   transform-box: fill-box;
   transform-origin: left bottom;
-  animation: sf-cat-tail-swish 1.2s ease-in-out infinite;
+  animation: sf-cat-tail-swish 1.2s var(--sf-ease-in-out-stepped) infinite;
 }
 
 .sf-cat-tail-idle {
   transform-box: fill-box;
   transform-origin: left bottom;
-  animation: sf-cat-tail-swish 3.8s ease-in-out infinite;
+  animation: sf-cat-tail-swish 3.8s var(--sf-ease-in-out-stepped) infinite;
 }
 
 @keyframes sf-cat-zzz {
@@ -463,11 +514,11 @@
 }
 
 .sf-cat-zzz-1 {
-  animation: sf-cat-zzz 2.8s ease-out infinite;
+  animation: sf-cat-zzz 2.8s var(--sf-ease-out-stepped) infinite;
 }
 
 .sf-cat-zzz-2 {
-  animation: sf-cat-zzz 2.8s ease-out 1.4s infinite;
+  animation: sf-cat-zzz 2.8s var(--sf-ease-out-stepped) 1.4s infinite;
 }
 
 @keyframes sf-cat-purr {
@@ -531,7 +582,7 @@
 .sf-cat-spark {
   transform-box: fill-box;
   transform-origin: center;
-  animation: sf-cat-spark 1.8s ease-out infinite;
+  animation: sf-cat-spark 1.8s var(--sf-ease-out-stepped) infinite;
 }
 
 @keyframes sf-cat-wave {
@@ -548,7 +599,7 @@
 .sf-cat-wave {
   transform-box: fill-box;
   transform-origin: left center;
-  animation: sf-cat-wave 2s ease-in-out infinite;
+  animation: sf-cat-wave 2s var(--sf-ease-in-out-stepped) infinite;
 }
 
 @keyframes sf-pet-spark {

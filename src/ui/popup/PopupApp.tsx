@@ -21,6 +21,7 @@ import {
   Toggle,
   prefersReducedMotion,
   useDocumentMotion,
+  useIdleMotionPause,
   type StatusTone,
 } from '@/src/ui/components/primitives';
 import { formatUsageSummary, getStrings } from '@/src/ui/i18n';
@@ -200,6 +201,7 @@ export function PopupApp({
   }, [editingTopic]);
 
   useDocumentMotion(settings.animations);
+  useIdleMotionPause();
 
   useEffect(() => {
     let active = true;

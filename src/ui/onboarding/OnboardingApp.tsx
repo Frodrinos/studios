@@ -6,7 +6,7 @@ import { CatMascot, PawCelebration, type CatMood } from '@/src/ui/components/Cat
 import { ConsentCard } from '@/src/ui/components/ConsentCard';
 import { StatusDecorativeFooter } from '@/src/ui/components/StatusDecorativeFooter';
 import { ExternalLinkIcon, SettingsIcon } from '@/src/ui/components/icons';
-import { SegmentedControl, useDocumentMotion } from '@/src/ui/components/primitives';
+import { SegmentedControl, useDocumentMotion, useIdleMotionPause } from '@/src/ui/components/primitives';
 import { openSettingsPopup } from '@/src/providers/auth-controller';
 import { getStrings } from '@/src/ui/i18n';
 import { defaultProviderAdapter, type ProviderUiAdapter } from '@/src/ui/provider-adapter';
@@ -191,6 +191,7 @@ export function OnboardingApp({
   const didNavigateRef = useRef(false);
 
   useDocumentMotion(settings.animations);
+  useIdleMotionPause();
 
   useEffect(() => {
     let active = true;

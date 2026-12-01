@@ -32,6 +32,41 @@ export function useDocumentMotion(animations: boolean): void {
   }, [animations]);
 }
 
+/** How long a page goes without input before its decorative loops pause. */
+export const IDLE_MOTION_MS = 10_000;
+
+const ACTIVITY_EVENTS = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'focusin', 'focus'] as const;
+
+/**
+ * Pauses the page's decorative loops (`data-sf-idle` on the root) after `idleMs` without input and while the
+ * page is hidden, so a page nobody touches renders no frames. Any input resumes them.
+ */
+export function useIdleMotionPause(idleMs = IDLE_MOTION_MS): void {
+  useEffect(() => {
+    const root = document.documentElement;
+    let timer: number | undefined;
+    const pause = () => root.setAttribute('data-sf-idle', 'true');
+    const wake = () => {
+      window.clearTimeout(timer);
+      if (document.visibilityState !== 'visible') {
+        pause();
+        return;
+      }
+      root.removeAttribute('data-sf-idle');
+      timer = window.setTimeout(pause, idleMs);
+    };
+    wake();
+    for (const type of ACTIVITY_EVENTS) window.addEventListener(type, wake, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      window.clearTimeout(timer);
+      for (const type of ACTIVITY_EVENTS) window.removeEventListener(type, wake, { capture: true });
+      document.removeEventListener('visibilitychange', wake);
+      root.removeAttribute('data-sf-idle');
+    };
+  }, [idleMs]);
+}
+
 /**
  * Whether the element's rows transition is still pending or running. On a slow machine it can outlast the
  * fallback timer; its transitionend then finishes the job.

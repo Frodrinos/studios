@@ -24,17 +24,18 @@
   }
 }
 
-/* Accent line along the top edge */
 .sf-overlay-shell {
   transition:
     border-color 240ms ease,
     box-shadow 260ms ease;
 }
 
+/* The line stays over Meet for the whole call, so its drift steps (see --sf-ease-in-out-stepped): a smooth
+   background drift would repaint the overlay on every frame. */
 .sf-overlay-accent {
   background-image: var(--sf-overlay-accent-line);
   background-size: 200% 100%;
-  animation: sf-aurora-drift 16s ease-in-out infinite;
+  animation: sf-aurora-drift 16s var(--sf-ease-in-out-stepped) infinite;
   transition: opacity 260ms ease;
 }
 

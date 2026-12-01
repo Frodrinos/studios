@@ -1,11 +1,5 @@
 /* Tokens and styles for the extension pages (popup, onboarding). The Meet overlay never loads them. */
 
-@property --sf-aurora-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 120deg;
-}
-
 :host,
 :root {
   /* Canvas and surfaces */
@@ -36,7 +30,7 @@
     0 1px 4px -1px rgba(68, 51, 122, 0.26);
   --sf-heading-gradient: linear-gradient(110deg, #1e1b4b 0%, #6d28d9 40%, #a21caf 72%, #0f766e 100%);
   --sf-active-ring-gradient: conic-gradient(
-    from var(--sf-aurora-angle),
+    from 120deg,
     #7c3aed,
     #6366f1,
     #d946ef,
@@ -112,7 +106,7 @@
       0 2px 8px -2px rgba(56, 42, 108, 0.48);
     --sf-heading-gradient: linear-gradient(110deg, #f5f3ff 0%, #c4b5fd 38%, #f0abfc 72%, #5eead4 100%);
     --sf-active-ring-gradient: conic-gradient(
-      from var(--sf-aurora-angle),
+      from 120deg,
       #8b5cf6,
       #818cf8,
       #e879f9,
@@ -178,15 +172,6 @@ body {
   }
 }
 
-@keyframes sf-border-orbit {
-  from {
-    --sf-aurora-angle: 0deg;
-  }
-  to {
-    --sf-aurora-angle: 360deg;
-  }
-}
-
 @keyframes sf-heading-flow {
   0%, 100% {
     background-position: 0% 50%;
@@ -210,7 +195,6 @@ body {
   z-index: -1;
   pointer-events: none;
   background-image: var(--sf-page-aurora);
-  will-change: transform;
   animation: sf-aurora-orb 18s ease-in-out infinite;
 }
 
@@ -225,7 +209,7 @@ body {
   background-image: var(--sf-hero-bg);
   background-size: 200% 200%;
   box-shadow: var(--sf-card-shadow);
-  animation: sf-aurora-drift 14s ease-in-out infinite;
+  animation: sf-aurora-drift 14s var(--sf-ease-in-out-stepped) infinite;
   transition:
     border-color 220ms ease,
     box-shadow 240ms ease;
@@ -277,7 +261,6 @@ body {
 
 .sf-connection-card[data-sf-connection-active="true"]::before {
   opacity: 1;
-  animation: sf-border-orbit 10s linear infinite;
 }
 
 .sf-radio-ring {
@@ -303,7 +286,7 @@ body {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: sf-heading-flow 16s ease-in-out infinite;
+  animation: sf-heading-flow 16s var(--sf-ease-in-out-stepped) infinite;
 }
 
 /* Controls */
@@ -519,7 +502,6 @@ body {
     radial-gradient(40% 52% at 24% 68%, var(--sf-footer-mist-a), transparent 100%),
     radial-gradient(38% 54% at 52% 70%, var(--sf-footer-mist-b), transparent 100%),
     radial-gradient(40% 52% at 80% 68%, var(--sf-footer-mist-c), transparent 100%);
-  will-change: transform, opacity;
   animation: sf-footer-mist-breathe 9s ease-in-out infinite;
 }
 
@@ -529,10 +511,6 @@ body {
 .sf-footer-shimmer {
   -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent 100%);
   mask-image: linear-gradient(180deg, #000 60%, transparent 100%);
-}
-
-.sf-footer-wave {
-  will-change: transform;
 }
 
 .sf-footer-wave-primary {
@@ -551,12 +529,10 @@ body {
 
 .sf-footer-shimmer {
   background-image: var(--sf-footer-shimmer);
-  will-change: transform, opacity;
   animation: sf-footer-shimmer-sweep 11s ease-in-out infinite;
 }
 
 .sf-star-twinkle {
-  will-change: transform, opacity;
   animation: sf-star-twinkle 4.2s ease-in-out infinite;
 }
 
@@ -872,12 +848,42 @@ body {
   animation: sf-confetti-burst 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* A page nobody has touched for a while, or that is hidden, holds its decorative loops still
+ * (useIdleMotionPause). The blink rests with the eyes open instead of freezing mid-blink. */
+[data-sf-idle="true"] {
+  .sf-page-backdrop::before,
+  .sf-hero-card,
+  .sf-gradient-text,
+  .sf-footer-wave-primary,
+  .sf-footer-wave-secondary,
+  .sf-footer-wave-tertiary,
+  .sf-footer-mist,
+  .sf-footer-shimmer,
+  .sf-star-twinkle,
+  .sf-pulse,
+  .sf-cat-breathe,
+  .sf-cat-ear-perk-l,
+  .sf-cat-ear-perk-r,
+  .sf-cat-tail-swish,
+  .sf-cat-tail-idle,
+  .sf-cat-zzz-1,
+  .sf-cat-zzz-2,
+  .sf-cat-spark,
+  .sf-cat-wave,
+  .sf-paw-dot {
+    animation-play-state: paused !important;
+  }
+
+  .sf-cat-blink {
+    animation: none !important;
+  }
+}
+
 /* Reduced motion. Never reset transforms on .sf-segment-pill, .sf-toggle-thumb, .sf-chevron or .sf-radio-dot:
  * they position the element, not animate it. */
 @media (prefers-reduced-motion: reduce) {
   .sf-page-backdrop::before,
   .sf-hero-card,
-  .sf-connection-card[data-sf-connection-active="true"]::before,
   .sf-gradient-text,
   .sf-pop-in,
   .sf-view-slide-left,
@@ -891,7 +897,9 @@ body {
   .sf-confetti-piece,
   .sf-toast-in,
   .sf-toast-out,
-  .sf-footer-wave,
+  .sf-footer-wave-primary,
+  .sf-footer-wave-secondary,
+  .sf-footer-wave-tertiary,
   .sf-footer-mist,
   .sf-footer-shimmer,
   .sf-star-twinkle {
@@ -937,7 +945,6 @@ body {
   &.sf-page-backdrop::before,
   .sf-page-backdrop::before,
   .sf-hero-card,
-  .sf-connection-card[data-sf-connection-active="true"]::before,
   .sf-gradient-text,
   .sf-pop-in,
   .sf-view-slide-left,
@@ -951,7 +958,9 @@ body {
   .sf-confetti-piece,
   .sf-toast-in,
   .sf-toast-out,
-  .sf-footer-wave,
+  .sf-footer-wave-primary,
+  .sf-footer-wave-secondary,
+  .sf-footer-wave-tertiary,
   .sf-footer-mist,
   .sf-footer-shimmer,
   .sf-star-twinkle {
