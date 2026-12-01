@@ -1,5 +1,5 @@
 import { SKIP_MARKER, type AnswerStyle, type ChatMessage, type QuestionCandidate, type Utterance } from '@/src/core/contracts';
-import { MATH_RULE } from './math';
+import { COMPACT_MATH_RULE } from './math';
 
 // Include labels and newlines in the transcript budget. Reserve separate space
 // for the target so a long caption or meeting topic cannot crowd it out.
@@ -48,7 +48,7 @@ export function compactPrompt({
     'For a garbled question, start with “≈ ” and the reconstructed question in the answer language. Answer on the next line.',
     'Make the first line of the answer short and complete so the user can read it at a glance.',
     style === 'short' ? 'Answer in 1–3 sentences.' : 'Answer in a few bullet points.',
-    MATH_RULE,
+    COMPACT_MATH_RULE,
   ].join('\n');
   const lines = [];
   if (localUser) lines.push('Local user: ' + localUser.slice(0, NAME_CHARS));

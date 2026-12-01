@@ -100,7 +100,8 @@
   white-space: nowrap;
   font-size: 0.86em;
   line-height: 1.18;
-  margin: 0 0.16em;
+  /* Vertical room keeps a stacked fraction clear of the lines above and below it. */
+  margin: 0.14em 0.16em;
 }
 
 .sf-math-frac .sf-math-frac {

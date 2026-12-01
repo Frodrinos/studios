@@ -5,7 +5,7 @@ export type InlineNode =
   | { type: 'text'; value: string }
   | { type: 'bold'; value: string }
   | { type: 'code'; value: string }
-  | { type: 'math'; value: string; display?: boolean }
+  | { type: 'math'; value: string; display?: boolean; plain?: boolean }
   | { type: 'sqrt'; value: string }
   | { type: 'sup'; value: string };
 
@@ -26,6 +26,46 @@ const FENCE_OPEN_RE = /^```([\w+-]*)\s*$/;
 const FENCE_CLOSE_RE = /^```\s*$/;
 const PLAIN_BASE_RE = /[A-Za-z0-9)\u0370-\u03FF]/;
 const PLAIN_SUP_TOKEN_RE = /^-?[A-Za-z0-9]+/;
+
+// Plain-text formulas ("I = U/R", "x = (5 ± 1)/2", "E = P·t = 2 кВт · 3 ч") written without LaTeX.
+const FORMULA_CHARS_RE = /^[A-Za-z0-9\u0370-\u03FF\u0400-\u04FF\s+\-−*/·×÷=<>≤≥≠≈±^().,'′!%°√∛∜∞∑∫∂→⇒⇔²³¹⁰⁴-⁹⁺⁻ⁿ₀-₉½¼¾⅓⅔[\]|]+$/;
+const FORMULA_RELATION_RE = /[=<>≤≥≠≈→⇒⇔]/;
+const CODE_OPERATOR_RE = /==|!=|<=|>=|=>|->|:=|\+\+|--|[-+*/%]=|\*\*|\/\//;
+const CYRILLIC_SLASH_RE = /[\u0400-\u04FF]\/|\/[\u0400-\u04FF]/;
+const LETTER_RUN_RE = /[A-Za-z\u0400-\u04FF]+/g;
+const MATH_WORDS = new Set([
+  'sqrt', 'sin', 'cos', 'tan', 'cot', 'log', 'ln', 'lg', 'exp', 'lim', 'max', 'min', 'mod', 'gcd', 'lcm',
+  'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh',
+]);
+// "Ответ: x = 2", "**Мощность:** P = U·I": a label in front of a formula.
+const FORMULA_LABEL_RE = /^(.*?:(?:\*\*|__)?\s+)(\S.*)$/;
+const PLAIN_FRACTION_GROUP_RE = /^[A-Za-z0-9\u0370-\u03FF\s+\-−*·×÷^.,±√²³ⁿ()]+$/;
+const OPERAND_TOKEN_RE = /^[A-Za-z0-9\u0370-\u03FF]+(?:\.[0-9]+)?/;
+const ROOT_TOKEN_RE = /^(?:[0-9]+(?:[.,][0-9]+)?|[A-Za-z\u0370-\u03FF])(?![A-Za-z])/;
+const PLAIN_POWER_BASE_RE = /(?:[0-9]+(?:\.[0-9]+)?|[A-Za-z\u0370-\u03FF]|\([^()\n]*\))$/;
+const OPERAND_BOUNDARY_RE = /[\s=+\-−*·×÷<>≤≥≈±,;(]/;
+
+function hasOnlyMathWords(text: string): boolean {
+  for (const [word] of text.matchAll(LETTER_RUN_RE)) {
+    if (word.length > 3 && !MATH_WORDS.has(word.toLowerCase())) return false;
+  }
+  return true;
+}
+
+/** True when a whole line is a formula such as `I = U/R` or `x₁ = (5 + 1)/2`, not prose, code or a date. */
+export function isPlainFormula(text: string): boolean {
+  const trimmed = text.trim();
+  return (
+    trimmed.length > 0 &&
+    trimmed.length <= 200 &&
+    FORMULA_CHARS_RE.test(trimmed) &&
+    FORMULA_RELATION_RE.test(trimmed) &&
+    !CODE_OPERATOR_RE.test(trimmed) &&
+    // Units and choices such as км/ч or и/или are not fractions.
+    !CYRILLIC_SLASH_RE.test(trimmed) &&
+    hasOnlyMathWords(trimmed)
+  );
+}
 
 /** Extracts a leading `≈ <reconstructed question>` line from answer markdown, or null if absent. */
 export function extractReconstructedQuestion(raw: string): string | null {
@@ -84,6 +124,64 @@ function findClosingDelim(text: string, from: number, delim: string): number {
   return -1;
 }
 
+/** Reads one fraction operand: `(a+b)`, `sqrt(x)`, `2a`, `f(x)`, optionally with a power. */
+function readFractionOperand(text: string, start: number): { end: number; grouped: boolean } | null {
+  let end: number;
+  let grouped = false;
+  const openAt = text.startsWith('sqrt(', start) ? start + 4 : text[start] === '(' ? start : -1;
+  if (openAt >= 0) {
+    const close = findBalancedClose(text, openAt, '(', ')');
+    const inner = close > 0 ? text.slice(openAt + 1, close) : '';
+    if (!inner.trim() || !PLAIN_FRACTION_GROUP_RE.test(inner) || !hasOnlyMathWords(inner)) return null;
+    end = close + 1;
+    grouped = true;
+  } else {
+    const token = OPERAND_TOKEN_RE.exec(text.slice(start));
+    if (!token || !hasOnlyMathWords(token[0])) return null;
+    end = start + token[0].length;
+    if (text[end] === '(') {
+      const call = readFractionOperand(text, end);
+      if (!call) return null;
+      end = call.end;
+      grouped = true;
+    }
+  }
+  if (text[end] === '^') {
+    const next = text[end + 1];
+    if (next === '(' || next === '{') {
+      const close = findBalancedClose(text, end + 1, next, next === '(' ? ')' : '}');
+      if (close > 0) end = close + 1;
+    } else {
+      const sup = PLAIN_SUP_TOKEN_RE.exec(text.slice(end + 1));
+      if (sup) end += 1 + sup[0].length;
+    }
+  }
+  while (/[²³¹⁰⁴-⁹ⁿ]/.test(text[end] ?? '')) end += 1;
+  return { end, grouped };
+}
+
+function isInsideUrl(text: string, index: number): boolean {
+  const wordStart = text.lastIndexOf(' ', index) + 1;
+  const wordEnd = text.indexOf(' ', index);
+  const word = text.slice(wordStart, wordEnd < 0 ? text.length : wordEnd);
+  return word.includes('://') || word.startsWith('www.');
+}
+
+/**
+ * Matches a plain-text fraction in prose, such as `(a+b)/(c−d)`, `(a+b)/2` or `1/(1+x)`. One side must be
+ * bracketed, so `24/7`, `12/05`, `A/B`, `км/ч` and `и/или` stay text.
+ */
+function matchPlainFraction(text: string, start: number): number {
+  if (start > 0 && !OPERAND_BOUNDARY_RE.test(text[start - 1]!)) return -1;
+  const left = readFractionOperand(text, start);
+  if (!left || text[left.end] !== '/') return -1;
+  const right = readFractionOperand(text, left.end + 1);
+  if (!right || !(left.grouped || right.grouped)) return -1;
+  if (/[A-Za-z0-9\u0400-\u04FF/]/.test(text[right.end] ?? '')) return -1;
+  if (isInsideUrl(text, start)) return -1;
+  return right.end;
+}
+
 function pushText(nodes: InlineNode[], value: string): void {
   if (!value) return;
   const last = nodes[nodes.length - 1];
@@ -93,10 +191,20 @@ function pushText(nodes: InlineNode[], value: string): void {
 
 /**
  * Parses inline bold, code, LaTeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`), and plain-text math
- * (`x^2`, `sqrt(x)`) safely without crashing on unclosed streaming markers.
+ * (formula lines, `(a+b)/2`, `x^2`, `sqrt(x)`) safely without crashing on unclosed streaming markers.
  */
 export function parseInline(text: string): InlineNode[] {
+  if (isPlainFormula(text)) return [{ type: 'math', value: text.trim(), plain: true }];
+  const label = FORMULA_LABEL_RE.exec(text);
+  if (label && isPlainFormula(label[2]!)) {
+    return [...parseSpans(label[1]!), { type: 'math', value: label[2]!.trim(), plain: true }];
+  }
+  return parseSpans(text);
+}
+
+function parseSpans(text: string): InlineNode[] {
   const nodes: InlineNode[] = [];
+  const hasSlash = text.includes('/');
   let i = 0;
 
   while (i < text.length) {
@@ -171,7 +279,17 @@ export function parseInline(text: string): InlineNode[] {
       }
     }
 
-    // 5. Plain-text sqrt(...) outside code and math (not a property access like Math.sqrt(x)).
+    // 5. Plain-text fractions with a bracketed side, such as (a+b)/2.
+    if (hasSlash && (ch === '(' || /[A-Za-z0-9\u0370-\u03FF]/.test(ch))) {
+      const end = matchPlainFraction(text, i);
+      if (end > 0) {
+        nodes.push({ type: 'math', value: text.slice(i, end), plain: true });
+        i = end;
+        continue;
+      }
+    }
+
+    // 6. Plain-text sqrt(...) outside code and math (not a property access like Math.sqrt(x)).
     if (
       ch === 's' &&
       text.startsWith('sqrt(', i) &&
@@ -188,27 +306,43 @@ export function parseInline(text: string): InlineNode[] {
       }
     }
 
-    // 6. Plain-text superscripts like x^2, 2^n, 10^-3, (a+b)^2, e^{x+1}.
+    // Unicode roots in prose: √2, √x, ∛(x+1) get the same drawn root as sqrt(...).
+    if (ch === '√' || ch === '∛' || ch === '∜') {
+      const close = text[i + 1] === '(' ? findBalancedClose(text, i + 1, '(', ')') : -1;
+      const token = close < 0 ? ROOT_TOKEN_RE.exec(text.slice(i + 1))?.[0] : undefined;
+      const inner = close > i + 2 ? text.slice(i + 2, close).trim() : token;
+      if (inner) {
+        nodes.push({ type: 'math', value: `${ch}(${inner})`, plain: true });
+        i = close > 0 ? close + 1 : i + 1 + inner.length;
+        continue;
+      }
+    }
+
+    // 7. Plain-text powers like x^2, 2^n, 10^-3, (a+b)^2, e^{x+1}, e^(x+1).
     if (ch === '^' && i > 0 && PLAIN_BASE_RE.test(text[i - 1]!)) {
       const next = text[i + 1];
+      let end = -1;
       if (next === '{' || next === '(') {
-        const closeCh = next === '{' ? '}' : ')';
-        const close = findBalancedClose(text, i + 1, next, closeCh);
-        if (close > i + 2) {
-          const inner = text.slice(i + 2, close).trim();
-          if (inner) {
-            nodes.push({ type: 'sup', value: inner });
-            i = close + 1;
-            continue;
-          }
-        }
+        const close = findBalancedClose(text, i + 1, next, next === '{' ? '}' : ')');
+        if (close > i + 2 && text.slice(i + 2, close).trim()) end = close + 1;
       } else if (next) {
         const match = PLAIN_SUP_TOKEN_RE.exec(text.slice(i + 1));
-        if (match) {
-          nodes.push({ type: 'sup', value: match[0] });
-          i += 1 + match[0].length;
-          continue;
+        if (match) end = i + 1 + match[0].length;
+      }
+      if (end > 0) {
+        // Lay the power out with its base, exactly like LaTeX x^{2}, so line spacing matches.
+        const last = nodes[nodes.length - 1];
+        const base = last?.type === 'text' ? PLAIN_POWER_BASE_RE.exec(last.value)?.[0] : undefined;
+        if (last?.type === 'text' && base) {
+          last.value = last.value.slice(0, -base.length);
+          if (!last.value) nodes.pop();
+          nodes.push({ type: 'math', value: base + text.slice(i, end), plain: true });
+        } else {
+          const inner = text.slice(i + 1, end);
+          nodes.push({ type: 'sup', value: /^[({]/.test(inner) ? inner.slice(1, -1).trim() : inner });
         }
+        i = end;
+        continue;
       }
     }
 
@@ -217,6 +351,101 @@ export function parseInline(text: string): InlineNode[] {
   }
 
   return nodes;
+}
+
+/** Finds a math opener on a line whose closer has not streamed in yet. */
+function findOpenMath(line: string): { at: number; close: string } | null {
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i]!;
+    if (ch === '`') {
+      const end = line.indexOf('`', i + 1);
+      if (end < 0) return null;
+      i = end + 1;
+      continue;
+    }
+    if (ch === '\\') {
+      const next = line[i + 1];
+      if (next === '(' || next === '[') {
+        const close = next === '(' ? '\\)' : '\\]';
+        const end = line.indexOf(close, i + 2);
+        if (end < 0) return { at: i, close };
+        i = end + 2;
+        continue;
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === '$') {
+      if (line[i + 1] === '$') {
+        const end = line.indexOf('$$', i + 2);
+        if (end < 0) return { at: i, close: '$$' };
+        i = end + 2;
+        continue;
+      }
+      const end = findClosingInlineDollar(line, i + 1);
+      if (end > 0) {
+        i = end + 1;
+        continue;
+      }
+      // An opener only when math clearly starts; "$5" stays a price.
+      const rest = line.slice(i + 1);
+      if (!rest.includes('$') && /^[^\s\d]|[\\^_{]/.test(rest)) return { at: i, close: '$' };
+    }
+    i += 1;
+  }
+  return null;
+}
+
+const PLAIN_MATH_OPENER_RE = /(?:sqrt|[√∛∜/^])$/;
+
+/** Closes brackets of a plain-text root, fraction or power that is still streaming, e.g. `sqrt(b^2 − 4`. */
+function closeOpenPlainMath(line: string): string {
+  // Inside an unfinished `code` span brackets belong to the code.
+  if ((line.match(/`/g)?.length ?? 0) % 2 === 1) return line;
+  const open: { at: number; math: boolean }[] = [];
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] === '(') open.push({ at: i, math: PLAIN_MATH_OPENER_RE.test(line.slice(0, i)) });
+    else if (line[i] === ')') open.pop();
+  }
+  const first = open.findIndex((paren) => paren.math);
+  if (first < 0) return line;
+  const last = open[open.length - 1]!;
+  if (!line.slice(last.at + 1).trim()) {
+    // Nothing inside yet: hide the dangling opener (`sqrt(`, `/(`) until its content arrives.
+    if (open.length - 1 === first) return line.slice(0, last.at).replace(/(?:sqrt|[√∛∜/^])$/, '');
+    return line.slice(0, last.at) + ')'.repeat(open.length - 1 - first);
+  }
+  return line + ')'.repeat(open.length - first);
+}
+
+/**
+ * Makes the still-streaming last line render cleanly: closes an open `$…$`, `$$…$$`, `\(…\)` or `\[…\]`
+ * and open plain-text roots or fractions, and drops a dangling `\` or `^`. Final answers render as written.
+ */
+export function closeStreamingTail(raw: string): string {
+  const lineStart = raw.lastIndexOf('\n') + 1;
+  const fences = raw.slice(0, lineStart).split('\n').filter((line) => line.trim().startsWith('```')).length;
+  if (fences % 2 === 1) return raw;
+  let line = raw.slice(lineStart);
+  if (line.trim().startsWith('```')) return raw;
+  line = line
+    .replace(/(^|[^\\])\\$/, '$1')
+    .replace(/(?<=[A-Za-z0-9)}\]²³])[\^_]$/, '')
+    .replace(/(?<![A-Za-z.\\])sqrt$/, '');
+  const pending = findOpenMath(line);
+  if (pending) {
+    const rest = line.slice(pending.at + pending.close.length);
+    if (!rest.trim()) {
+      line = line.slice(0, pending.at);
+    } else {
+      line = line.trimEnd();
+      line += pending.close === '$$' && line.endsWith('$') ? '$' : pending.close;
+    }
+  } else {
+    line = closeOpenPlainMath(line);
+  }
+  return raw.slice(0, lineStart) + line;
 }
 
 function isStandaloneMathBlockStart(trimmed: string): '$$' | '\\[' | null {
@@ -421,7 +650,7 @@ function renderInline(text: string, allowBold = true) {
       );
     }
     if (node.type === 'math') {
-      return <MathSpan key={index} source={node.value} display={node.display} />;
+      return <MathSpan key={index} source={node.value} display={node.display} plain={node.plain} />;
     }
     if (node.type === 'sqrt') {
       return <MathSpan key={index} source={`\\sqrt{${node.value}}`} foldSlash={false} />;
@@ -449,7 +678,7 @@ export function AnswerMarkdown({
   streaming = false,
   hideReconstructed = false,
 }: AnswerMarkdownProps) {
-  const blocks = parseMarkdownBlocks(text);
+  const blocks = parseMarkdownBlocks(streaming ? closeStreamingTail(text) : text);
   const visibleBlocks = hideReconstructed
     ? blocks.filter((block) => block.type !== 'reconstructed')
     : blocks;

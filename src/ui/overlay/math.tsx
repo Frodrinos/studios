@@ -69,22 +69,30 @@ const CLOSE_DELIM: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{':
 
 type RawMathNode = MathNode | { type: 'slash' };
 
+const RADICALS: Readonly<Record<string, string | undefined>> = { '√': undefined, '∛': '3', '∜': '4' };
+
+/** A word space kept from plain-text formulas ("2 кВт"); it also bounds a/b folding. */
+const WORD_SPACE: MathNode = { type: 'text', value: ' ' };
+
 class MathParser {
   private readonly src: string;
   private readonly foldSlash: boolean;
+  private readonly keepSpaces: boolean;
   private pos = 0;
 
-  constructor(src: string, foldSlash: boolean) {
+  constructor(src: string, foldSlash: boolean, keepSpaces: boolean) {
     this.src = src;
     this.foldSlash = foldSlash;
+    this.keepSpaces = keepSpaces;
   }
 
   parse(stopChar?: string, stopRight = false): MathNode[] {
     const nodes: RawMathNode[] = [];
     while (this.pos < this.src.length) {
-      this.skipSpaces();
+      const spaced = this.skipSpaces();
       if (this.pos >= this.src.length) break;
       const ch = this.src[this.pos]!;
+      if (spaced && this.keepSpaces && this.isWordGap(nodes, ch)) nodes.push(WORD_SPACE);
       if (stopChar && ch === stopChar) {
         this.pos += 1;
         break;
@@ -105,8 +113,19 @@ class MathParser {
     return this.foldSlash ? foldSlashes(nodes) : (nodes as MathNode[]);
   }
 
-  private skipSpaces(): void {
+  /** Skips whitespace and reports whether any was skipped. */
+  private skipSpaces(): boolean {
+    const start = this.pos;
     while (this.pos < this.src.length && /\s/.test(this.src[this.pos]!)) this.pos += 1;
+    return this.pos > start;
+  }
+
+  /** In plain-text formulas a space between two operands separates words or a number from its unit. */
+  private isWordGap(nodes: RawMathNode[], next: string): boolean {
+    const prev = nodes[nodes.length - 1];
+    if (!prev || prev.type === 'slash' || prev.type === 'op' || prev === WORD_SPACE) return false;
+    if (prev.type === 'text' && /^[,;:]/.test(prev.value)) return false;
+    return !SPACED_OPS.has(next) && !'/^_)]}*·-−+'.includes(next);
   }
 
   private peekRightCommand(): boolean {
@@ -182,7 +201,12 @@ class MathParser {
       this.pos += 1;
       return this.parse('}');
     }
-    if (this.src[this.pos] === '-' && /[A-Za-z0-9]/.test(this.src[this.pos + 1] ?? '')) {
+    if (this.src[this.pos] === '(') {
+      // Plain-text powers like e^(x+1): the brackets only group the exponent.
+      this.pos += 1;
+      return this.parse(')');
+    }
+    if ('-−'.includes(this.src[this.pos]!) && /[A-Za-z0-9]/.test(this.src[this.pos + 1] ?? '')) {
       this.pos += 1;
       const rest = this.parseAtom([]);
       return rest ? [{ type: 'text', value: '−' }, rest] : [{ type: 'text', value: '−' }];
@@ -195,10 +219,8 @@ class MathParser {
     const kind = this.src[this.pos] === '^' ? 'sup' : 'sub';
     this.pos += 1;
     const arg = this.parseScriptArg();
-    if (arg.length === 0) {
-      nodes.push({ type: 'text', value: kind === 'sup' ? '^' : '_' });
-      return;
-    }
+    // A script with no argument yet (still streaming, or malformed) shows nothing rather than a stray ^ or _.
+    if (arg.length === 0) return;
     const prev = nodes[nodes.length - 1];
     if (prev && prev.type === 'script' && !prev[kind]) {
       prev[kind] = arg;
@@ -233,9 +255,9 @@ class MathParser {
       return { type: 'paren', open: ch, close: CLOSE_DELIM[ch]!, children: this.parse(CLOSE_DELIM[ch]!) };
     }
     if (ch === '\\') return this.parseCommand();
-    if (ch === '-' || ch === '+') {
+    if (ch === '-' || ch === '−' || ch === '+') {
       this.pos += 1;
-      const sym = ch === '-' ? '−' : '+';
+      const sym = ch === '+' ? '+' : '−';
       return this.isUnaryPosition(nodes) ? { type: 'text', value: sym } : { type: 'op', value: sym };
     }
     if (ch === '*' || ch === '·') {
@@ -249,6 +271,22 @@ class MathParser {
     if (this.src.startsWith('sqrt(', this.pos) && !/[A-Za-z]/.test(this.src[this.pos - 1] ?? '')) {
       this.pos += 5;
       return { type: 'sqrt', body: this.parse(')') };
+    }
+    if (ch in RADICALS) {
+      // Unicode radicals written as √x, √(x+1) or ∛8 get the same drawn root as \sqrt.
+      this.pos += 1;
+      this.skipSpaces();
+      if (this.pos >= this.src.length) return { type: 'text', value: ch };
+      const index = RADICALS[ch];
+      let body: MathNode[];
+      if (this.src[this.pos] === '(') {
+        this.pos += 1;
+        body = this.parse(')');
+      } else {
+        const atom = this.parseAtom([]);
+        body = atom ? [atom] : [];
+      }
+      return index ? { type: 'sqrt', index: [{ type: 'text', value: index }], body } : { type: 'sqrt', body };
     }
     if (/[0-9]/.test(ch)) {
       const start = this.pos;
@@ -345,7 +383,7 @@ class MathParser {
 }
 
 function isSlashBarrier(node: RawMathNode): boolean {
-  if (node.type === 'slash' || node.type === 'op') return true;
+  if (node.type === 'slash' || node.type === 'op' || node === WORD_SPACE) return true;
   return node.type === 'text' && /^[,;:]$/.test(node.value.trim());
 }
 
@@ -386,9 +424,16 @@ function foldSlashes(raw: RawMathNode[]): MathNode[] {
   return out;
 }
 
+export interface MathOptions {
+  /** Fold `a/b` into stacked fractions (default true). */
+  foldSlash?: boolean;
+  /** Keep word spaces of a plain-text formula, e.g. between a number and its unit (default false). */
+  plain?: boolean;
+}
+
 /** Parses a LaTeX / inline math expression into a lightweight AST (no external dependencies). */
-export function parseMath(source: string, options?: { foldSlash?: boolean }): MathNode[] {
-  return new MathParser(source.trim(), options?.foldSlash !== false).parse();
+export function parseMath(source: string, options?: MathOptions): MathNode[] {
+  return new MathParser(source.trim(), options?.foldSlash !== false, options?.plain === true).parse();
 }
 
 function renderMathNodes(nodes: MathNode[]): ReactNode {
@@ -472,12 +517,14 @@ export function MathSpan({
   source,
   display = false,
   foldSlash = true,
+  plain = false,
 }: {
   source: string;
   display?: boolean;
   foldSlash?: boolean;
+  plain?: boolean;
 }) {
-  const nodes = parseMath(source, { foldSlash });
+  const nodes = parseMath(source, { foldSlash, plain });
   if (display) {
     return (
       <div data-sf-math="block" className="sf-math sf-math-block">
