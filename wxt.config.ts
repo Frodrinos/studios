@@ -11,7 +11,7 @@ export default defineConfig({
     short_name: 'Studios',
     description: '__MSG_extensionDescription__',
     default_locale: 'en',
-    homepage_url: 'https://github.com/Frodrinos',
+    homepage_url: 'https://github.com/Frodrinos/studios',
     minimum_chrome_version: '140', // First Chrome with storage.local.setAccessLevel.
     action: {
       default_icon: {
