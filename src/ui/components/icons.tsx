@@ -260,3 +260,81 @@ export const ProviderGlyph = ({
     </svg>
   );
 };
+
+export const CameraIcon = ({ size = 13, className }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+    <path
+      d="M2.2 5.4a1.4 1.4 0 0 1 1.4-1.4h1.3l.85-1.35a.9.9 0 0 1 .76-.42h2.98a.9.9 0 0 1 .76.42L11.1 4h1.3a1.4 1.4 0 0 1 1.4 1.4v6.2a1.4 1.4 0 0 1-1.4 1.4H3.6a1.4 1.4 0 0 1-1.4-1.4V5.4Z"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+    />
+    <circle cx="8" cy="8.4" r="2.2" stroke="currentColor" strokeWidth="1.4" />
+  </svg>
+);
+
+export const CameraOffIcon = ({ size = 14, className }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+    <path d="M2 2l12 12" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" />
+    <path
+      d="M5.6 4h.15l.75-1.25a.9.9 0 0 1 .76-.42h2.48a.9.9 0 0 1 .76.42L11.2 4h1.2a1.4 1.4 0 0 1 1.4 1.4v5.7M11.6 13H3.6a1.4 1.4 0 0 1-1.4-1.4V5.4c0-.54.3-1.01.75-1.24"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path d="M6.4 7.4A2.1 2.1 0 0 0 8 10.5c.39 0 .75-.1 1.06-.28" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+  </svg>
+);
+
+export const InfoIcon = ({ size = 12, className }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+    <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.35" />
+    <path d="M8 7.2v3.6" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" />
+    <circle cx="8" cy="4.9" r="0.75" fill="currentColor" />
+  </svg>
+);
+
+export const FileTextIcon = ({ size = 13, className }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+    <path
+      d="M4 2.2h5.2L12.5 5.5v8.3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3.2a1 1 0 0 1 1-1Z"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinejoin="round"
+    />
+    <path d="M9 2.3V5.7h3.4M5.4 8.5h5.2M5.4 11h3.6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+  </svg>
+);
+
+export const FolderIcon = ({ size = 13, className }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+    <path
+      d="M2.2 4.2a1.2 1.2 0 0 1 1.2-1.2h3.1l1.3 1.5h4.8a1.2 1.2 0 0 1 1.2 1.2v6.1a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2V4.2Z"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export const UploadIcon = ({ size = 18, className }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+    <path d="M8 10.5V2.8M5 5.6 8 2.6l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M2.5 10.8v1.6a1.1 1.1 0 0 0 1.1 1.1h8.8a1.1 1.1 0 0 0 1.1-1.1v-1.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+  </svg>
+);
+
+export const PlusIcon = ({ size = 13, className }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+    <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+  </svg>
+);
+
+export const AlertIcon = ({ size = 12, className }: { size?: number; className?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+    <path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" />
+    <path d="M8 6.2v3.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    <circle cx="8" cy="11.2" r="0.7" fill="currentColor" />
+  </svg>
+);

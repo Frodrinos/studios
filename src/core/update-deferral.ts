@@ -1,17 +1,20 @@
 /**
- * Applies an extension update only when no Meet call is open.
+ * Applies an extension update only when no call (Google Meet or the Zoom web client) is open.
  *
  * Chrome installs a waiting update as soon as the extension is idle (service worker stopped, no
  * extension pages). MV3 does not re-inject content scripts into open tabs, so an update applied
  * mid-call kills the assistant in that call. While an update waits and a call is open, the worker
  * keeps itself busy with a cheap API call so Chrome keeps waiting, and it calls `runtime.reload()`
- * once the last call tab closes or leaves the meeting, or after four hours at the latest.
+ * once the last call tab closes or leaves the meeting, or after four hours at the latest. An open popup,
+ * setup or upload page delays it the same way: the reload would close the page with the user's work.
  */
-import { isMeetCallUrl } from './runtime-messages';
+import { isMeetingCallUrl } from './runtime-messages';
 
 export interface UpdateDeferralDeps {
-  /** URLs of the open tabs that may be Meet calls (`tabs.query({ url: 'https://meet.google.com/*' })`). */
-  meetTabUrls(): Promise<Array<string | undefined>>;
+  /** URLs of the open tabs that may be calls (`tabs.query({ url: MEETING_TABS })`). */
+  meetingTabUrls(): Promise<Array<string | undefined>>;
+  /** Whether the popup, the setup page or the upload window is open. */
+  extensionPageOpen(): Promise<boolean>;
   /** Applies the update (`runtime.reload()`). */
   reload(): void;
   /** Any extension API call: it resets the worker's idle timer (`runtime.getPlatformInfo()`). */
@@ -30,7 +33,7 @@ export interface UpdateDeferral {
 
 /** Below the 30 s idle timeout of an MV3 service worker. */
 const UPDATE_CHECK_INTERVAL_MS = 20_000;
-/** A Meet tab left open on a finished call must not hold the update back forever. */
+/** A call tab left open on a finished call must not hold the update back forever. */
 const MAX_UPDATE_DEFER_MS = 4 * 60 * 60 * 1000;
 
 export function createUpdateDeferral(deps: UpdateDeferralDeps): UpdateDeferral {
@@ -50,13 +53,13 @@ export function createUpdateDeferral(deps: UpdateDeferralDeps): UpdateDeferral {
 
   const check = async () => {
     if (waitingSince === null || applied) return;
-    let callOpen: boolean;
+    let inUse: boolean;
     try {
-      callOpen = (await deps.meetTabUrls()).some(isMeetCallUrl);
+      inUse = (await deps.meetingTabUrls()).some(isMeetingCallUrl) || await deps.extensionPageOpen();
     } catch {
-      callOpen = false;
+      inUse = false;
     }
-    if (!callOpen || now() - waitingSince >= MAX_UPDATE_DEFER_MS) return apply();
+    if (!inUse || now() - waitingSince >= MAX_UPDATE_DEFER_MS) return apply();
     void deps.keepAlive().catch(() => {});
   };
 

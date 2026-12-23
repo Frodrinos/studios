@@ -1,7 +1,9 @@
 {
-  "extensionName": { "message": "Studios" },
-  "extensionDescription": { "message": "Личный ИИ-помощник для Google Meet™: подсказывает ответы по живым субтитрам на русском и украинском через ваш ИИ." },
-  "actionTitle": { "message": "Studios — ИИ-помощник для Google Meet" },
+  "extensionName": { "message": "Studios — бесплатный ИИ-помощник с открытым кодом" },
+  "extensionDescription": { "message": "Ответы ИИ по субтитрам Google Meet™ и Zoom или снимку экрана. Добавляйте свои документы для контекста и проверяйте себя." },
+  "actionTitle": { "message": "Studios — ИИ-помощник для Google Meet и Zoom" },
   "toggleOverlayCommand": { "message": "Показать или скрыть панель ответов" },
-  "answerLatestCommand": { "message": "Ответить на последнюю реплику" }
+  "answerLatestCommand": { "message": "Ответить на последнюю реплику" },
+  "screenQuestionCommand": { "message": "Спросить по экрану (отправляет снимок вкладки вашему ИИ)" },
+  "answerTestCommand": { "message": "Ответить на вопрос теста на этой вкладке (отправляет снимок вкладки вашему ИИ)" }
 }

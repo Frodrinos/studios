@@ -25,6 +25,7 @@ import { deleteConnection, type DeleteConnectionResult } from '@/src/providers/c
 import { parseBaseUrl } from '@/src/providers/endpoint';
 import { ProviderFailure } from '@/src/providers/errors';
 import { signInWithOpenRouter } from '@/src/providers/openrouter-auth';
+import { OPENROUTER_PRESET } from '@/src/providers/openrouter-preset';
 import { ensureHostPermission, ensureHostPermissions } from '@/src/providers/permissions';
 
 export interface ProviderPreset {
@@ -54,10 +55,12 @@ const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     defaultBaseUrl: CHATGPT_PRESET.baseUrl,
     defaultModel: CHATGPT_PRESET.defaultModel,
     supportsOAuth: true,
+    // https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json
     fallbackModels: [
-      m('gpt-6-luna', 'GPT-6 Luna', { group: 'ChatGPT', recommended: true, badges: ['fast'], contextTokens: 128_000 }),
-      m('gpt-6.2-sol', 'GPT-6.2 Sol', { group: 'ChatGPT', badges: ['reasoning'], contextTokens: 200_000 }),
-      m('gpt-6.1-sol', 'GPT-6.1 Sol', { group: 'ChatGPT', contextTokens: 200_000 }),
+      m('gpt-6-luna', 'GPT-6 Luna', { group: 'ChatGPT', recommended: true, badges: ['fast'], contextTokens: 272_000 }),
+      m('gpt-6.3-astra', 'GPT-6.3 Astra', { group: 'ChatGPT', badges: ['reasoning'], contextTokens: 272_000 }),
+      m('gpt-6.2-sol', 'GPT-6.2 Sol', { group: 'ChatGPT', badges: ['reasoning'], contextTokens: 500_000 }),
+      m('gpt-6.1-terra', 'GPT-6.1 Terra', { group: 'ChatGPT', contextTokens: 500_000 }),
     ],
   },
   {
@@ -70,6 +73,7 @@ const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     apiKeyPlaceholder: 'AIza…',
     fallbackModels: [
       m('gemini-3.8-flash', 'Gemini 3.8 Flash', { group: 'Gemini 3.8', recommended: true, badges: ['fast'], contextTokens: 1_048_576 }),
+      m('gemini-helium', 'Gemini Helium', { group: 'Gemini 4', contextTokens: 1_048_576 }),
       m('gemini-4-hydrogen', 'Gemini 4 Hydrogen', { group: 'Gemini 4', contextTokens: 1_048_576 }),
       m('gemini-3.6-flash', 'Gemini 3.6 Flash', { group: 'Gemini 3.6', badges: ['fast'], contextTokens: 1_048_576 }),
       m('gemini-3.1-pro-preview', 'Gemini 3.1 Pro Preview', { group: 'Gemini 3.1', badges: ['reasoning', 'preview', 'paid'], contextTokens: 1_048_576 }),
@@ -81,13 +85,9 @@ const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     needsApiKey: true,
     needsBaseUrl: false,
     defaultBaseUrl: OPENAI_COMPATIBLE_PRESETS.openrouter.baseUrl,
-    defaultModel: 'anthropic/claude-sonnet-4',
+    defaultModel: OPENROUTER_PRESET.defaultModel,
     supportsOAuth: true,
-    fallbackModels: [
-      m('anthropic/claude-sonnet-4', 'Claude Sonnet 4', { group: 'Anthropic', recommended: true, contextTokens: 200_000 }),
-      m('openai/gpt-4o-mini', 'GPT-4o mini', { group: 'OpenAI', badges: ['fast'], contextTokens: 128_000 }),
-      m('google/gemini-3.8-flash', 'Gemini 3.8 Flash', { group: 'Google', badges: ['fast'], contextTokens: 1_048_576 }),
-    ],
+    fallbackModels: OPENROUTER_PRESET.fallbackModels,
   },
   {
     id: 'anthropic',
@@ -105,11 +105,13 @@ const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     needsApiKey: true,
     needsBaseUrl: false,
     defaultBaseUrl: OPENAI_COMPATIBLE_PRESETS.openai.baseUrl,
-    defaultModel: 'gpt-4o-mini',
+    // https://developers.openai.com/api/docs/models
+    defaultModel: 'gpt-6-luna',
     fallbackModels: [
-      m('gpt-4o-mini', 'GPT-4o mini', { group: 'GPT-4o', recommended: true, badges: ['fast'], contextTokens: 128_000 }),
-      m('gpt-4.1-mini', 'GPT-4.1 mini', { group: 'GPT-4.1', badges: ['fast'], contextTokens: 1_000_000 }),
-      m('gpt-4o', 'GPT-4o', { group: 'GPT-4o', contextTokens: 128_000 }),
+      m('gpt-6-luna', 'GPT-6 Luna', { group: 'GPT-6', recommended: true, badges: ['fast'], contextTokens: 1_050_000 }),
+      m('gpt-6.1-terra', 'GPT-6.1 Terra', { group: 'GPT-6.1', contextTokens: 1_050_000 }),
+      m('gpt-6.2-sol', 'GPT-6.2 Sol', { group: 'GPT-6.2', badges: ['reasoning'], contextTokens: 1_050_000 }),
+      m('gpt-6.3-astra', 'GPT-6.3 Astra', { group: 'GPT-6.3', badges: ['reasoning'], contextTokens: 1_050_000 }),
     ],
   },
   {
@@ -118,10 +120,12 @@ const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     needsApiKey: true,
     needsBaseUrl: false,
     defaultBaseUrl: OPENAI_COMPATIBLE_PRESETS.groq.baseUrl,
-    defaultModel: 'llama-3.3-70b-versatile',
+    // GPT-OSS replaces the Llama models that Groq shut down: https://console.groq.com/docs/deprecations
+    defaultModel: 'openai/gpt-oss-120b',
     fallbackModels: [
-      m('llama-3.3-70b-versatile', 'Llama 3.3 70B', { group: 'Llama', recommended: true, badges: ['fast'], contextTokens: 128_000 }),
-      m('llama-3.1-8b-instant', 'Llama 3.1 8B Instant', { group: 'Llama', badges: ['fast'], contextTokens: 128_000 }),
+      m('openai/gpt-oss-120b', 'GPT-OSS 120B', { group: 'OpenAI', recommended: true, badges: ['fast', 'reasoning'], contextTokens: 131_072 }),
+      m('openai/gpt-oss-20b', 'GPT-OSS 20B', { group: 'OpenAI', badges: ['fast', 'reasoning'], contextTokens: 131_072 }),
+      m('qwen/qwen3.8-27b', 'Qwen 3.8 27B', { group: 'Qwen', badges: ['reasoning'], contextTokens: 131_072 }),
     ],
   },
   {
@@ -130,10 +134,11 @@ const PROVIDER_PRESETS: ReadonlyArray<ProviderPreset> = [
     needsApiKey: true,
     needsBaseUrl: false,
     defaultBaseUrl: OPENAI_COMPATIBLE_PRESETS.deepseek.baseUrl,
-    defaultModel: 'deepseek-chat',
+    // https://api-docs.deepseek.com/quick_start/pricing
+    defaultModel: 'deepseek-flash',
     fallbackModels: [
-      m('deepseek-chat', 'DeepSeek Chat', { group: 'DeepSeek', recommended: true, badges: ['fast'], contextTokens: 64_000 }),
-      m('deepseek-reasoner', 'DeepSeek Reasoner', { group: 'DeepSeek', badges: ['reasoning'], contextTokens: 64_000 }),
+      m('deepseek-flash', 'DeepSeek Flash', { group: 'DeepSeek', recommended: true, badges: ['fast'], contextTokens: 1_000_000 }),
+      m('deepseek-v4-pro', 'DeepSeek V4 Pro', { group: 'DeepSeek', badges: ['reasoning'], contextTokens: 1_000_000 }),
     ],
   },
   {
@@ -185,6 +190,11 @@ export function resolveProviderBaseUrl(config: ProviderConfig): string | null {
     return null;
   }
 }
+
+/** How long a key check or a model list may take before the connection counts as failed. */
+export const PROVIDER_CHECK_TIMEOUT_MS = 30_000;
+/** A custom server checks its key with a one-token answer and can load the model for it first. */
+export const OWN_SERVER_CHECK_TIMEOUT_MS = 300_000;
 
 export interface ProviderUiAdapter {
   createProvider: CreateProvider;

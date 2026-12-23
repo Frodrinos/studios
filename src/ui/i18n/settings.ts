@@ -1,4 +1,5 @@
-import type { ProviderId } from '@/src/core/contracts';
+import type { AnswerLanguage, ProviderId } from '@/src/core/contracts';
+import type { StringOverrides } from './format';
 
 export interface SettingsSurfaceStrings {
   settings: {
@@ -22,6 +23,15 @@ export interface SettingsSurfaceStrings {
     assistantSection: string;
     languageLabel: string;
     interfaceLanguage: string;
+    /** The Meet / Zoom switch, in Settings and on the onboarding welcome step. */
+    platformLabel: string;
+    /** Shown while Zoom is picked: only the browser web client works. */
+    platformZoomNote: string;
+    /** The user declined the Zoom permission: Studios stays on Meet. */
+    platformDeclined: string;
+    /** Zoom is picked but its permission was removed (for example in chrome://extensions). */
+    platformAccessMissing: string;
+    platformAllow: string;
     matchQuestion: string;
     styleLabel: string;
     styleShort: string;
@@ -143,6 +153,201 @@ export interface SettingsSurfaceStrings {
   };
 }
 
+export const SETTINGS_EN: SettingsSurfaceStrings = {
+  settings: {
+    providerLabel: 'Provider',
+    signInOpenRouter: 'Sign in with OpenRouter',
+    signingIn: 'Connecting…',
+    oauthConnected: 'OpenRouter key received.',
+    oauthFailed: 'Couldn’t sign in with OpenRouter.',
+    apiKeyLabel: 'API key',
+    apiKeyPlaceholder: 'sk-…',
+    apiKeyOptional: 'Optional',
+    showKey: 'Show key',
+    hideKey: 'Hide key',
+    baseUrlLabel: 'Server URL',
+    baseUrlPlaceholder: 'http://localhost:11434',
+    modelLabel: 'Model',
+    loadModels: 'Refresh list',
+    loadingModels: 'Loading…',
+    checkConnection: 'Test connection',
+    checking: 'Checking…',
+    assistantSection: 'Assistant',
+    languageLabel: 'Answer language',
+    interfaceLanguage: 'Interface language',
+    platformLabel: 'Meeting platform',
+    platformZoomNote:
+      'Studios works in the Zoom web client (app.zoom.us). If your meeting is already open, reload the tab.',
+    platformDeclined: 'Studios needs access to zoom.us to read Zoom captions. Google Meet is still selected.',
+    platformAccessMissing: 'Allow access to zoom.us so Studios can read Zoom captions.',
+    platformAllow: 'Allow',
+    matchQuestion: 'Match question',
+    styleLabel: 'Answer style',
+    styleShort: 'Short',
+    styleDetailed: 'Detailed',
+    autoAnswerLabel: 'Answer questions automatically',
+    autoAnswerDesc: 'Turn this off to answer only when you click Answer or press Alt+A.',
+    sensitivityLabel: 'Sensitivity',
+    sensitivityBalanced: 'Balanced',
+    sensitivityBalancedDesc: 'Studios filters out statements locally to send fewer requests.',
+    sensitivityMax: 'Maximum',
+    sensitivityMaxDesc:
+      'The model decides when to answer, even if captions are unclear. This sends more requests and uses up free limits faster.',
+    ignoreSelfLabel: 'Ignore my speech',
+    ignoreSelfDesc: 'Skip captions that Meet marks as yours.',
+    topicLabel: 'Meeting topic',
+    topicHint: 'Give the model context for more accurate answers',
+    topicPlaceholder: 'For example, React project review',
+    overlaySection: 'Meet overlay',
+    overlayVisibleLabel: 'Show overlay in Meet',
+    overlayHiddenSummary: 'Hidden',
+    animationsLabel: 'Animations',
+    animationsDesc: 'Turn off to improve performance on slower computers',
+    diagnostics: {
+      title: 'Report a problem',
+      writeTo: 'Contact us',
+      issuesLink: 'GitHub Issues',
+      copy: 'Copy report details',
+      copied: 'Copied',
+      copyError: 'Couldn’t copy the report.',
+    },
+    saveError: 'Couldn’t save settings.',
+    permissionDenied: 'Allow access to the provider’s domain to save this connection.',
+    enterApiKey: 'Enter your API key.',
+    connections: {
+      sectionTitle: 'Connections',
+      emptyState: 'No saved connections. Sign in with ChatGPT or add an API key below.',
+      activeLabel: 'Active',
+      makeActive: 'Make active',
+      deleteData: 'Delete data',
+      deletingData: 'Deleting…',
+      deleteConfirmTitle: 'Delete connection data?',
+      deleteConfirmBody: (provider) =>
+        `This will remove the key, tokens and permissions for ${provider} from this browser.`,
+      deleteConfirmCancel: 'Cancel',
+      deleteConfirmAction: 'Delete data',
+      addSectionTitle: 'Add a connection',
+      addSectionSubtitle: 'ChatGPT, OpenRouter, API keys and local models',
+      orWithApiKey: 'or use an API key',
+      geminiAutoFallback: 'Switch free models automatically',
+      geminiExhausted: (models, resetDuration) =>
+        `Daily limit reached for ${models} · resets in ${resetDuration}`,
+    },
+    chatgpt: {
+      continueButton: 'Continue with ChatGPT',
+      signingIn: 'Connecting to ChatGPT…',
+      cancelSignIn: 'Cancel',
+      accountFallback: 'ChatGPT account',
+      signOut: 'Sign out',
+      signingOut: 'Signing out…',
+      welcomeTitle: 'You’re using your ChatGPT plan',
+      welcomeBody: 'Studios answers count toward your ChatGPT plan limits. Manage access and limits in ChatGPT settings.',
+      gotIt: 'Got it',
+      signOutUnconfirmed: 'You’re signed out on this device. OpenAI hasn’t confirmed that the session ended. You can disconnect the app in ChatGPT settings.',
+      errors: {
+        'permission-denied': 'Allow access to OpenAI domains and 127.0.0.1 to sign in with ChatGPT.',
+        closed: 'The ChatGPT sign-in tab closed before you finished signing in.',
+        interrupted: 'ChatGPT sign-in was interrupted. Start again.',
+        denied: 'Access to ChatGPT was denied.',
+        'plan-not-enabled': 'Studios couldn’t access your ChatGPT plan. Sign in again or choose another connection below.',
+        network: 'Couldn’t reach OpenAI. Check your internet connection.',
+        failed: 'Couldn’t sign in with ChatGPT. Try again.',
+      },
+    },
+    chromeAi: {
+      title: 'Chrome built-in AI',
+      badge: 'Free · on device',
+      description: 'Works without an account or API key. Your data stays on this device.',
+      readyLabel: 'Gemini Nano is ready.',
+      useButton: 'Use this model',
+      connecting: 'Connecting…',
+      downloadableHint:
+        'Install Gemini Nano (about 2–3 GB) on Google’s official Chrome page, then come back and click Check and connect. Studios won’t download it for you.',
+      officialLink: 'Open Google Chrome AI',
+      docsLink: 'Google’s requirements and instructions',
+      checkButton: 'Check and connect',
+      checkingButton: 'Checking…',
+      recheckButton: 'Check again',
+      downloadingHint:
+        'Chrome is downloading Gemini Nano in the background. When it finishes, click Check and connect.',
+      connectedLabel: 'Connected',
+      cardSubtitle: 'On device · no key',
+      unavailableInSettings:
+        'Chrome built-in AI is unavailable in this browser or on this device. Choose another provider above.',
+    },
+  },
+  modelPicker: {
+    searchPlaceholder: 'Search models…',
+    clearSearch: 'Clear search',
+    loading: 'Loading models…',
+    emptyList: 'No models available',
+    emptySearch: 'No matching models',
+    resetSearch: 'Reset search',
+    retry: 'Retry',
+    selectPlaceholder: 'Choose a model',
+    moreModels: (count) => `More models (${count})`,
+    contextWindow: (size) => `${size} context`,
+    paidDescription: 'Requires an API key with billing enabled',
+    badges: {
+      recommended: 'Recommended',
+      selected: 'Selected',
+      fast: 'Fast',
+      reasoning: 'Reasoning',
+      free: 'Free',
+      preview: 'Preview',
+      paid: 'Paid',
+    },
+  },
+  providerPicker: {
+    items: {
+      gemini: {
+        description: 'Fast Google Flash models on the free tier',
+        badge: 'Free key available',
+      },
+      openrouter: {
+        description: 'One key for Claude, GPT, Gemini and more',
+        badge: 'Includes free models',
+      },
+      openai: {
+        description: 'Direct access to OpenAI models',
+        badge: 'API key',
+      },
+      groq: {
+        description: 'Fast inference for open Llama models',
+        badge: 'API key',
+      },
+      deepseek: {
+        description: 'Low-cost DeepSeek models',
+        badge: 'API key',
+      },
+      ollama: {
+        description: 'Run models on your computer (localhost)',
+        badge: 'Local · offline',
+      },
+      'openai-compatible': {
+        description: 'Any endpoint that supports /v1/chat/completions',
+        badge: 'Custom server',
+      },
+      anthropic: {
+        description: 'Direct access to Claude models',
+        badge: 'API key',
+      },
+      chatgpt: {
+        description: 'Use your ChatGPT plan for requests',
+        badge: 'ChatGPT plan',
+      },
+      'chrome-ai': {
+        description: 'Built-in Gemini Nano without an account or key',
+        badge: 'Free · on device',
+      },
+    },
+  },
+  mascot: {
+    emptyConnectionsTitle: 'Tisha is napping',
+    settingsSaved: 'Purr! Settings saved',
+  },
+};
+
 export const SETTINGS_RU: SettingsSurfaceStrings = {
   settings: {
     providerLabel: 'Провайдер',
@@ -165,6 +370,12 @@ export const SETTINGS_RU: SettingsSurfaceStrings = {
     assistantSection: 'Ассистент',
     languageLabel: 'Язык ответов',
     interfaceLanguage: 'Язык интерфейса',
+    platformLabel: 'Где проходят звонки',
+    platformZoomNote:
+      'Studios работает в Zoom в браузере (app.zoom.us), не в приложении Zoom. Уже открытый звонок перезагрузите.',
+    platformDeclined: 'Без доступа к zoom.us Studios не прочитает субтитры Zoom, поэтому остаётся в Google Meet.',
+    platformAccessMissing: 'Нет доступа к zoom.us: Studios не видит субтитры Zoom.',
+    platformAllow: 'Разрешить',
     matchQuestion: 'Как в вопросе',
     styleLabel: 'Стиль ответа',
     styleShort: 'Кратко',
@@ -354,6 +565,12 @@ export const SETTINGS_UK: SettingsSurfaceStrings = {
     assistantSection: 'Асистент',
     languageLabel: 'Мова відповідей',
     interfaceLanguage: 'Мова інтерфейсу',
+    platformLabel: 'Де проходять дзвінки',
+    platformZoomNote:
+      'Studios працює в Zoom у браузері (app.zoom.us), не в застосунку Zoom. Уже відкритий дзвінок перезавантажте.',
+    platformDeclined: 'Без доступу до zoom.us Studios не прочитає субтитри Zoom, тому залишається в Google Meet.',
+    platformAccessMissing: 'Немає доступу до zoom.us: Studios не бачить субтитрів Zoom.',
+    platformAllow: 'Дозволити',
     matchQuestion: 'Як у питанні',
     styleLabel: 'Стиль відповіді',
     styleShort: 'Стисло',
@@ -518,5 +735,30 @@ export const SETTINGS_UK: SettingsSurfaceStrings = {
   mascot: {
     emptyConnectionsTitle: 'Тиша поки дрімає',
     settingsSaved: 'Мур! Усе збережено',
+  },
+};
+
+/** What differs when Zoom is the platform. */
+export const SETTINGS_ZOOM: Record<AnswerLanguage, StringOverrides<SettingsSurfaceStrings>> = {
+  en: {
+    settings: {
+      ignoreSelfDesc: 'Skip captions that Zoom labels with your name in the full transcript.',
+      overlaySection: 'Zoom overlay',
+      overlayVisibleLabel: 'Show overlay in Zoom',
+    },
+  },
+  ru: {
+    settings: {
+      ignoreSelfDesc: 'Не отвечать на реплики, которые Zoom подписывает вашим именем (видно в полной расшифровке).',
+      overlaySection: 'Окно поверх Zoom',
+      overlayVisibleLabel: 'Окно на Zoom',
+    },
+  },
+  uk: {
+    settings: {
+      ignoreSelfDesc: 'Не відповідати на репліки, які Zoom підписує вашим іменем (видно в повній розшифровці).',
+      overlaySection: 'Вікно поверх Zoom',
+      overlayVisibleLabel: 'Вікно на Zoom',
+    },
   },
 };

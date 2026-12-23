@@ -1,12 +1,13 @@
-import type { AnswerLanguage } from '@/src/core/contracts';
-import { CONSENT_RU, CONSENT_UK, PRIVACY_POLICY_URL, type ConsentSurfaceStrings } from './consent';
+import type { AnswerLanguage, MeetingPlatform } from '@/src/core/contracts';
+import { CONSENT_EN, CONSENT_RU, CONSENT_UK, PRIVACY_POLICY_URL, privacyPolicyUrl, type ConsentSurfaceStrings } from './consent';
 import { API_KEY_REQUIRED, formatProviderError } from './errors';
-import { ONBOARDING_RU, ONBOARDING_UK, type OnboardingSurfaceStrings } from './onboarding';
-import { SETTINGS_RU, SETTINGS_UK, type SettingsSurfaceStrings } from './settings';
-import { OVERLAY_RU, OVERLAY_UK, getOverlayStrings, type OverlaySurfaceStrings } from './overlay';
-import { POPUP_RU, POPUP_UK, type PopupSurfaceStrings } from './popup';
+import { withOverrides } from './format';
+import { ONBOARDING_EN, ONBOARDING_RU, ONBOARDING_UK, ONBOARDING_ZOOM, type OnboardingSurfaceStrings } from './onboarding';
+import { SETTINGS_EN, SETTINGS_RU, SETTINGS_UK, SETTINGS_ZOOM, type SettingsSurfaceStrings } from './settings';
+import { OVERLAY_EN, OVERLAY_RU, OVERLAY_UK, OVERLAY_ZOOM, getOverlayStrings, type OverlaySurfaceStrings } from './overlay';
+import { POPUP_EN, POPUP_RU, POPUP_UK, POPUP_ZOOM, type PopupSurfaceStrings } from './popup';
 
-export { API_KEY_REQUIRED, PRIVACY_POLICY_URL, formatProviderError, getOverlayStrings };
+export { API_KEY_REQUIRED, PRIVACY_POLICY_URL, formatProviderError, getOverlayStrings, privacyPolicyUrl };
 export type { SettingsSurfaceStrings };
 
 /** All strings of the extension pages (popup, onboarding); the overlay bundles only `OverlaySurfaceStrings`. */
@@ -45,13 +46,33 @@ function mergeLocale(
   };
 }
 
-const RU: UiStrings = mergeLocale(OVERLAY_RU, POPUP_RU, SETTINGS_RU, ONBOARDING_RU, CONSENT_RU);
-const UK: UiStrings = mergeLocale(OVERLAY_UK, POPUP_UK, SETTINGS_UK, ONBOARDING_UK, CONSENT_UK);
+const SURFACES = {
+  en: { overlay: OVERLAY_EN, popup: POPUP_EN, settings: SETTINGS_EN, onboarding: ONBOARDING_EN, consent: CONSENT_EN },
+  ru: { overlay: OVERLAY_RU, popup: POPUP_RU, settings: SETTINGS_RU, onboarding: ONBOARDING_RU, consent: CONSENT_RU },
+  uk: { overlay: OVERLAY_UK, popup: POPUP_UK, settings: SETTINGS_UK, onboarding: ONBOARDING_UK, consent: CONSENT_UK },
+} as const;
 
-const DICTIONARIES: Record<AnswerLanguage, UiStrings> = { ru: RU, uk: UK };
+function buildStrings(language: AnswerLanguage, platform: MeetingPlatform): UiStrings {
+  const { overlay, popup, settings, onboarding, consent } = SURFACES[language];
+  if (platform === 'meet') return mergeLocale(overlay, popup, settings, onboarding, consent);
+  // Zoom: the same strings with the Zoom wording wherever a page names the meeting site.
+  return mergeLocale(
+    withOverrides(overlay, OVERLAY_ZOOM[language]),
+    withOverrides(popup, POPUP_ZOOM[language]),
+    withOverrides(settings, SETTINGS_ZOOM[language]),
+    withOverrides(onboarding, ONBOARDING_ZOOM[language]),
+    consent,
+  );
+}
 
-export function getStrings(language: AnswerLanguage): UiStrings {
-  return DICTIONARIES[language];
+const DICTIONARIES: Record<MeetingPlatform, Record<AnswerLanguage, UiStrings>> = {
+  meet: { en: buildStrings('en', 'meet'), ru: buildStrings('ru', 'meet'), uk: buildStrings('uk', 'meet') },
+  zoom: { en: buildStrings('en', 'zoom'), ru: buildStrings('ru', 'zoom'), uk: buildStrings('uk', 'zoom') },
+};
+
+/** Strings of the extension pages; `platform` picks the wording that names the meeting site. */
+export function getStrings(language: AnswerLanguage, platform: MeetingPlatform = 'meet'): UiStrings {
+  return DICTIONARIES[platform][language];
 }
 
 export function formatUsageSummary(

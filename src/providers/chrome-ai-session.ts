@@ -1,6 +1,6 @@
 // API reference: https://developer.chrome.com/docs/ai/prompt-api, https://webmachinelearning.github.io/prompt-api/
 import type {
-  AnswerLanguage, ChatMessage, GenerateRequest, ProviderError, ProviderErrorCode, ProviderErrorReason, StreamChunk, TokenUsage,
+  AnswerLanguage, ChatMessage, GenerateRequest, ImageAttachment, ProviderError, ProviderErrorCode, ProviderErrorReason, StreamChunk, TokenUsage,
 } from '@/src/core/contracts';
 import { PROVIDER_ERROR_MESSAGES } from '@/src/core/provider-error-messages';
 
@@ -13,14 +13,19 @@ export const CHROME_AI_DOWNLOADING = PROVIDER_ERROR_MESSAGES['chrome-ai-download
 export type ChromeAiAvailability = 'unavailable' | 'downloadable' | 'downloading' | 'available';
 
 // Minimal local typing of the Prompt API; TypeScript's DOM lib does not declare it.
-type LanguageCode = 'en' | 'ru' | 'uk';
-interface LanguageModelExpected { type: 'text'; languages?: LanguageCode[] }
+type LanguageCode = AnswerLanguage;
+interface LanguageModelExpected { type: 'text' | 'image'; languages?: LanguageCode[] }
 interface LanguageModelCoreOptions {
   expectedInputs?: LanguageModelExpected[];
   expectedOutputs?: LanguageModelExpected[];
 }
 type LanguageModelMessage = Pick<ChatMessage, 'role' | 'content'>;
-type LanguageModelPrompt = string | LanguageModelMessage[];
+/** A multimodal user message: text and image parts (Prompt API "Multimodal capabilities"). */
+interface LanguageModelContentMessage {
+  role: 'user';
+  content: Array<{ type: 'text'; value: string } | { type: 'image'; value: Blob }>;
+}
+type LanguageModelPrompt = string | LanguageModelMessage[] | LanguageModelContentMessage[];
 interface LanguageModelCreateOptions extends LanguageModelCoreOptions {
   initialPrompts?: LanguageModelMessage[];
   signal?: AbortSignal;
@@ -44,6 +49,16 @@ export function languageModelGlobal(): LanguageModelApi | undefined {
   const api = (globalThis as { LanguageModel?: Partial<LanguageModelApi> }).LanguageModel;
   return typeof api?.availability === 'function' && typeof api.create === 'function' ? (api as LanguageModelApi) : undefined;
 }
+
+/**
+ * Chrome warns about every availability() or create() call without an output language. Russian and
+ * Ukrainian are not supported output languages, so probes and the fallback session declare English;
+ * the system prompt still asks for the answer language.
+ */
+const SUPPORTED_OUTPUT: LanguageModelExpected = { type: 'text', languages: ['en'] };
+
+/** Options for a plain "is the model there" check. */
+export const CHROME_AI_PROBE: LanguageModelCoreOptions = { expectedOutputs: [SUPPORTED_OUTPUT] };
 
 class ChromeAiFailure extends Error {
   constructor(readonly error: ProviderError) {
@@ -101,29 +116,30 @@ function scriptLanguage(text: string): LanguageCode {
 }
 
 export function expectedAnswerLanguage(system: string, input: string, resolved?: AnswerLanguage): LanguageCode {
-  if (resolved === 'ru' || resolved === 'uk') return resolved;
-  const named = /\b(?:answer|reply|respond|write)\b[^.\n]{0,60}?\bin\s+(russian|ukrainian)\b/i.exec(system)?.[1];
+  if (resolved) return resolved;
+  const named = /\b(?:answer|reply|respond|write)\b[^.\n]{0,60}?\bin\s+(russian|ukrainian|english)\b/i.exec(system)?.[1];
+  if (named?.toLowerCase() === 'english') return 'en';
   if (named) return named.toLowerCase() === 'ukrainian' ? 'uk' : 'ru';
   return scriptLanguage(input);
 }
 
 interface Plan {
   options: LanguageModelCoreOptions;
-  /** True when the answer language could not be declared and Nano runs without language hints. */
+  /** True when the answer language could not be declared and Nano runs with the English fallback output. */
   languageFallback: boolean;
 }
 
-// Chrome does not advertise Russian or Ukrainian. Run without hints and check the output script.
+// Chrome does not advertise Russian or Ukrainian. Fall back to a supported output and check the output script.
 async function resolvePlan(api: LanguageModelApi, system: string, input: string, answer: LanguageCode): Promise<Plan> {
   const inputs = [...new Set<LanguageCode>([scriptLanguage(system), scriptLanguage(input), 'en'])];
   const declared: LanguageModelCoreOptions = {
     expectedInputs: [{ type: 'text', languages: inputs }],
     expectedOutputs: [{ type: 'text', languages: [answer] }],
   };
-  if ((await api.availability(declared)) === 'available') return { options: declared, languageFallback: false };
-  const state = await api.availability({});
+  if (answer !== 'en' && (await api.availability(declared)) === 'available') return { options: declared, languageFallback: false };
+  const state = await api.availability(CHROME_AI_PROBE);
   if (state !== 'available') throw new ChromeAiFailure(availabilityError(state));
-  return { options: {}, languageFallback: answer !== 'en' };
+  return { options: CHROME_AI_PROBE, languageFallback: answer !== 'en' };
 }
 
 // A repeated prefix can be a delta or a cumulative update. Hold it until a third chunk disambiguates.
@@ -214,11 +230,15 @@ async function measureUsage(session: LanguageModelSession, input: LanguageModelP
   return { inputTokens, outputTokens: Math.max(0, Math.round(after - inputTokens)) } satisfies TokenUsage;
 }
 
-function splitRequest(messages: ChatMessage[]) {
+function splitRequest(messages: ChatMessage[], contextBlock?: GenerateRequest['contextBlock']) {
   const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
   const rest = messages.filter((m) => m.role !== 'system').map(({ role, content }) => ({ role, content }));
-  const only = rest.length === 1 && rest[0]!.role === 'user' ? rest[0]!.content : undefined;
   if (rest.length === 0) throw failure('bad-request', 'chrome-ai-failed', 'empty-prompt');
+  const contextTurn = contextBlock ? rest.findIndex((m) => m.role === 'user') : -1;
+  if (contextTurn >= 0 && contextBlock) {
+    rest[contextTurn] = { ...rest[contextTurn]!, content: `${contextBlock.text}\n\n${rest[contextTurn]!.content}` };
+  }
+  const only = rest.length === 1 && rest[0]!.role === 'user' ? rest[0]!.content : undefined;
   return { system, input: only ?? rest, inputText: rest.map((m) => m.content).join('\n') };
 }
 
@@ -226,6 +246,34 @@ function splitRequest(messages: ChatMessage[]) {
 const CHARS_PER_TOKEN = 4;
 const DEFAULT_MAX_TOKENS = 2048;
 const IDLE_MS = 5 * 60_000;
+/** A session that takes images as well as text. Chrome says 'unavailable' when the model has no image input. */
+export const CHROME_AI_IMAGE_INPUTS: LanguageModelCoreOptions = {
+  expectedInputs: [{ type: 'text' }, { type: 'image' }],
+  expectedOutputs: [SUPPORTED_OUTPUT],
+};
+
+function imageBlob(image: ImageAttachment): Blob {
+  const bytes = Uint8Array.from(atob(image.data), (char) => char.charCodeAt(0));
+  return new Blob([bytes], { type: image.mimeType });
+}
+
+/**
+ * A one-off session for a screen question: the system prompt, then one user message with the text and the
+ * images. It is not the cached text template, so images never stay in a reused context.
+ */
+async function imageSession(api: LanguageModelApi, request: GenerateRequest, signal: AbortSignal) {
+  const state = await untilAborted(api.availability(CHROME_AI_IMAGE_INPUTS), signal);
+  if (state === 'unavailable') throw failure('bad-request', 'vision-unsupported', 'image-input');
+  if (state !== 'available') throw new ChromeAiFailure(availabilityError(state));
+  const { system, inputText } = splitRequest(request.messages, request.contextBlock);
+  const initialPrompts: LanguageModelMessage[] = system ? [{ role: 'system', content: system }] : [];
+  const session = await untilAborted(api.create({ ...CHROME_AI_IMAGE_INPUTS, initialPrompts, signal }), signal);
+  const input: LanguageModelContentMessage[] = [{
+    role: 'user',
+    content: [{ type: 'text', value: inputText }, ...request.images!.map((image) => ({ type: 'image' as const, value: imageBlob(image) }))],
+  }];
+  return { session, input, languageFallback: expectedAnswerLanguage(system, inputText, request.answerLanguage) !== 'en' };
+}
 
 export interface ChromeAiRunner {
   availability(signal?: AbortSignal): Promise<ChromeAiAvailability>;
@@ -268,9 +316,25 @@ export function createChromeAiRunner(api: LanguageModelApi): ChromeAiRunner {
     return entry;
   }
 
+  /** A clone of the template session, or the template itself (used once) when clone() is missing. */
+  async function templateSession(entry: Template, base: LanguageModelSession, signal: AbortSignal): Promise<LanguageModelSession> {
+    if (typeof base.clone === 'function') {
+      const cloning = base.clone({ signal });
+      // A clone that resolves after an abort is never used: destroy it.
+      cloning.then((clone) => { if (signal.aborted) clone.destroy(); }, () => {});
+      return untilAborted(cloning, signal).catch((cause: unknown) => {
+        if (!signal.aborted) drop(entry);
+        throw cause;
+      });
+    }
+    // Without clone() the session would keep this answer in its context: use it once.
+    if (template === entry) template = undefined;
+    return base;
+  }
+
   return {
     async availability(signal) {
-      return untilAborted(api.availability({}), signal);
+      return untilAborted(api.availability(CHROME_AI_PROBE), signal);
     },
     async *run(request, signal) {
       if (signal.aborted) return;
@@ -280,21 +344,20 @@ export function createChromeAiRunner(api: LanguageModelApi): ChromeAiRunner {
       let session: LanguageModelSession | undefined;
       let reader: ReadableStreamDefaultReader<unknown> | undefined;
       try {
-        const { system, input, inputText } = splitRequest(request.messages);
-        const entry = templateFor(system, inputText, request.answerLanguage);
-        const { session: base, languageFallback } = await untilAborted(entry.ready, signal);
-        if (typeof base.clone === 'function') {
-          const cloning = base.clone({ signal });
-          // A clone that resolves after an abort is never used: destroy it.
-          cloning.then((clone) => { if (signal.aborted) clone.destroy(); }, () => {});
-          session = await untilAborted(cloning, signal).catch((cause: unknown) => {
-            if (!signal.aborted) drop(entry);
-            throw cause;
-          });
+        let input: LanguageModelPrompt;
+        let languageFallback: boolean;
+        if (request.images?.length) {
+          const created = await imageSession(api, request, signal);
+          session = created.session;
+          input = created.input;
+          languageFallback = created.languageFallback;
         } else {
-          // Without clone() the session would keep this answer in its context: use it once.
-          if (template === entry) template = undefined;
-          session = base;
+          const split = splitRequest(request.messages, request.contextBlock);
+          input = split.input;
+          const entry = templateFor(split.system, split.inputText, request.answerLanguage);
+          const ready = await untilAborted(entry.ready, signal);
+          languageFallback = ready.languageFallback;
+          session = await templateSession(entry, ready.session, signal);
         }
         const before = contextUsage(session);
         reader = session.promptStreaming(input, { signal }).getReader();
@@ -322,7 +385,7 @@ export function createChromeAiRunner(api: LanguageModelApi): ChromeAiRunner {
           const reason = text.length >= maxChars ? 'token-limit' : 'empty-completion';
           throw new ChromeAiFailure({ code: 'server', reason, message: PROVIDER_ERROR_MESSAGES[reason] });
         }
-        const usage = await measureUsage(session, input, before);
+        const usage = request.images?.length ? undefined : await measureUsage(session, input, before);
         if (signal.aborted) return;
         yield { type: 'done', ...(usage ? { usage } : {}), firstTokenMs };
       } catch (cause) {

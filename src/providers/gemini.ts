@@ -7,8 +7,9 @@ import {
 import { parseBaseUrl } from './endpoint';
 import { classifyGeminiRateLimit, type GeminiRateLimitInfo } from './gemini-quota';
 import { createHttpProvider, fetchProvider, tokenUsage } from './http';
-import { geminiThinkingConfig } from './latency-profile';
-import { modelDescription } from './model-catalog';
+import { imageMessageIndex, withImageFailure } from './images';
+import { fastMaxTokens, geminiThinkingConfig, reasoningEndpoints, supportsThink, THINK_MAX_TOKENS } from './latency-profile';
+import { modelDescription, modelMetadata } from './model-catalog';
 
 interface GeminiProviderOptions {
   onRateLimit?: (info: GeminiRateLimitInfo) => void;
@@ -16,9 +17,23 @@ interface GeminiProviderOptions {
 
 export const GEMINI_PRESET = {
   displayName: 'Gemini',
-  baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+  baseUrl: reasoningEndpoints.gemini,
   defaultModel: 'gemini-3.8-flash',
 } as const;
+
+// Google deprecates sampling controls starting with 3.5 Flash and across Gemini 4.
+// https://ai.google.dev/gemini-api/docs/whats-new-gemini-3.6#sampling-parameter-deprecation
+const deprecatedSampling = /^gemini-(?:3\.[5-8]-flash|4|helium|flash-latest)(?:-|$)/;
+
+const blockedFinishReasons = new Set([
+  'SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII',
+  'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT', 'IMAGE_RECITATION',
+  'LANGUAGE', 'ESCALATION', 'PUP_LIMITED_DISABLED',
+]);
+const failedFinishReasons = new Set([
+  'OTHER', 'MALFORMED_RESPONSE', 'MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL', 'TOO_MANY_TOOL_CALLS',
+  'MISSING_THOUGHT_SIGNATURE',
+]);
 
 interface GeminiFrame {
   candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> }; finishReason?: string }>;
@@ -45,6 +60,7 @@ const retiredGeminiModels = new Set([
   'gemini-2.5-pro', 'gemini-2.5-flash',
   'gemini-3.5-flash', 'gemini-3.7-flash',
   'gemini-3-pro-preview', 'gemini-3.1-flash-lite-preview',
+  'gemini-4-argon', // Existing projects are served by gemini-4-carbon; new ones cannot call it.
 ]);
 
 // These models require billing on the Gemini Developer API.
@@ -67,6 +83,9 @@ const retiredGeminiPreviews = /^gemini-2\.5-(?:pro|flash(?:-lite)?)-preview(?:-|
 const specializedModelId = /(?:^|-)(?:embedding|aqa|tts|image|imagen[\d.]*|nano-banana|live|native-audio|omni|transcribe|veo[\d.]*|lyria|robotics|computer-use|decision)(?:-|$)/;
 const experimentalModelId = /(?:^|-)exp(?:-|$)/;
 const geminiGeneration = /^gemini-(\d+(?:\.\d+)*)(?:-|$)/;
+// Stable models whose IDs carry no version. The docs list Helium with Gemini 4, as Hydrogen's successor.
+// https://aistudio.google.com/docs/models/gemini-helium
+const unnumberedGenerations = new Map([['gemini-helium', '4']]);
 const gemmaGeneration = /^gemma-(\d+(?:\.\d+)*)(?:-|$)/;
 const flashFamily = /^gemini-(?:\d+(?:\.\d+)*-)?flash(?:-|$)/;
 const flashLiteSuffix = /(?:^|-)lite(?:-|$)/;
@@ -165,7 +184,7 @@ export function createGemini(config: ProviderConfig, options?: GeminiProviderOpt
               retiredGeminiModels.has(id) || retiredGeminiFamilies.test(id) || retiredGeminiPreviews.test(id) ||
               /^(?:deprecated|retired|shut down)\b/i.test(rawDescription ?? '')) continue;
           const paidOnly = isPaidOnlyGeminiModel(id);
-          const generation = geminiGeneration.exec(id)?.[1];
+          const generation = geminiGeneration.exec(id)?.[1] ?? unnumberedGenerations.get(id);
           const gemmaGen = generation ? undefined : gemmaGeneration.exec(id)?.[1];
           const group = generation ? `Gemini ${generation}` : gemmaGen ? `Gemma ${gemmaGen}` : undefined;
           const badges: NonNullable<ModelInfo['badges']> = [];
@@ -175,9 +194,7 @@ export function createGemini(config: ProviderConfig, options?: GeminiProviderOpt
           if (paidOnly) badges.push('paid');
           const description = paidOnly ? GEMINI_PAID_DESCRIPTION : rawDescription;
           models.push({
-            id,
-            label: model.displayName?.trim() || id,
-            contextTokens: model.inputTokenLimit,
+            ...modelMetadata(id, model.displayName, model.inputTokenLimit),
             ...(group ? { group } : {}),
             ...(badges.length ? { badges } : {}),
             ...(description ? { description } : {}),
@@ -188,7 +205,9 @@ export function createGemini(config: ProviderConfig, options?: GeminiProviderOpt
 
       const stability = (id: string) => Number(previewModelId.test(id) || id.endsWith('-latest'));
       models.sort((a, b) => stability(a.id) - stability(b.id) ||
-        versionOrder.compare(b.group ?? '', a.group ?? '') || versionOrder.compare(a.id, b.id));
+        versionOrder.compare(b.group ?? '', a.group ?? '') ||
+        Number(unnumberedGenerations.has(b.id)) - Number(unnumberedGenerations.has(a.id)) ||
+        versionOrder.compare(a.id, b.id));
 
       const isFreeStableFlash = (id: string) =>
         !isPaidOnlyGeminiModel(id) && stability(id) === 0 && flashFamily.test(id);
@@ -205,10 +224,19 @@ export function createGemini(config: ProviderConfig, options?: GeminiProviderOpt
     (request, signal) => {
       const rawModelId = (request.model || config.model || GEMINI_PRESET.defaultModel).replace(/^models\//, '');
       const model = encodeURIComponent(rawModelId);
+      const think = request.answerMode === 'think' && supportsThink({ ...config, model: rawModelId });
       const system = request.messages.filter((message) => message.role === 'system');
-      const contents = request.messages.filter((message) => message.role !== 'system').map((message) => ({
+      const turns = request.messages.filter((message) => message.role !== 'system');
+      // Leading context block (for implicit prefix caching) and images go before the user turn text.
+      const imageTurn = imageMessageIndex(request, turns);
+      const contextTurn = request.contextBlock ? turns.findIndex((message) => message.role === 'user') : -1;
+      const contents = turns.map((message, index) => ({
         role: message.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: message.content }],
+        parts: [
+          ...(index === contextTurn && request.contextBlock ? [{ text: request.contextBlock.text }] : []),
+          ...(index === imageTurn ? request.images!.map(({ mimeType, data }) => ({ inlineData: { mimeType, data } })) : []),
+          { text: message.content },
+        ],
       }));
       return fetchProvider(
         `${base}/models/${model}:streamGenerateContent?alt=sse`,
@@ -220,23 +248,26 @@ export function createGemini(config: ProviderConfig, options?: GeminiProviderOpt
             contents,
             systemInstruction: system.length ? { parts: system.map(({ content }) => ({ text: content })) } : undefined,
             generationConfig: {
-              maxOutputTokens: request.maxTokens,
-              temperature: request.temperature,
-              thinkingConfig: base === GEMINI_PRESET.baseUrl ? geminiThinkingConfig(rawModelId) : undefined,
+              maxOutputTokens: think ? THINK_MAX_TOKENS : fastMaxTokens({ ...config, model: rawModelId }, request),
+              temperature: base === GEMINI_PRESET.baseUrl && deprecatedSampling.test(rawModelId)
+                ? undefined : request.temperature,
+              thinkingConfig: base === GEMINI_PRESET.baseUrl ? geminiThinkingConfig(rawModelId, think) : undefined,
             },
           }),
         },
         undefined,
-        (status, body, retryAfter) => mapGeminiFailure(status, body, retryAfter, rawModelId),
+        withImageFailure(request, (status, body, retryAfter) => mapGeminiFailure(status, body, retryAfter, rawModelId)),
       );
     },
     (frame) => {
-      if (frame.promptFeedback?.blockReason) throw new ProviderFailure('bad-request');
       const candidate = frame.candidates?.[0];
+      const finishReason = candidate?.finishReason ?? '';
+      if (frame.promptFeedback?.blockReason || blockedFinishReasons.has(finishReason)) return { blocked: true };
       return {
         text: candidate?.content?.parts?.filter((part) => !part.thought).map((part) => part.text).join(''),
         usage: tokenUsage(frame.usageMetadata?.promptTokenCount, frame.usageMetadata?.candidatesTokenCount),
-        reachedTokenLimit: candidate?.finishReason === 'MAX_TOKENS',
+        reachedTokenLimit: finishReason === 'MAX_TOKENS',
+        failed: failedFinishReasons.has(finishReason),
       };
     },
     (signal) => loadModelPage(modelsUrl, signal),

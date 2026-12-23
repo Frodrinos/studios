@@ -1,7 +1,9 @@
 {
-  "extensionName": { "message": "Studios" },
-  "extensionDescription": { "message": "Особистий ШІ-помічник для Google Meet™: підказує відповіді за живими субтитрами українською та російською через ваш ШІ." },
-  "actionTitle": { "message": "Studios — ШІ-помічник для Google Meet" },
+  "extensionName": { "message": "Studios — безкоштовний ШІ-помічник із відкритим кодом" },
+  "extensionDescription": { "message": "Відповіді ШІ за субтитрами Google Meet™ і Zoom або знімком екрана. Додавайте свої документи для контексту й перевіряйте себе." },
+  "actionTitle": { "message": "Studios — ШІ-помічник для Google Meet і Zoom" },
   "toggleOverlayCommand": { "message": "Показати або приховати панель відповідей" },
-  "answerLatestCommand": { "message": "Відповісти на останню репліку" }
+  "answerLatestCommand": { "message": "Відповісти на останню репліку" },
+  "screenQuestionCommand": { "message": "Запитати за екраном (надсилає знімок вкладки вашому ШІ)" },
+  "answerTestCommand": { "message": "Відповісти на питання тесту на цій вкладці (надсилає знімок вкладки вашому ШІ)" }
 }

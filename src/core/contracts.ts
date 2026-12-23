@@ -1,7 +1,7 @@
 /**
  * Types and constants shared by the modules. Modules talk to each other only through this file.
  *
- * Data flow (content script on meet.google.com unless noted):
+ * Data flow (content script on the meeting page unless noted):
  *
  *   MeetingAdapter ──CaptionEvent──▶ UtteranceAssembler ──Utterance──▶ QuestionDetector
  *        (src/meet)                       (src/engine)                    (src/engine)
@@ -17,7 +17,7 @@
 export type Timestamp = number;
 
 /** Languages the assistant answers in. */
-export type AnswerLanguage = 'ru' | 'uk';
+export type AnswerLanguage = 'ru' | 'uk' | 'en';
 export type AnswerLanguageMode = AnswerLanguage | 'auto';
 
 // Captions (src/meet)
@@ -52,6 +52,11 @@ export type CaptionEvent =
 export interface MeetingAdapter {
   /** Start observing. Returns a function that stops observing. */
   start(onEvent: (event: CaptionEvent) => void): () => void;
+  /**
+   * The page moved to another call. Captions of the previous one that are still on the page are never emitted
+   * again, and its local user name is forgotten. Call it while stopped, then `start` again.
+   */
+  endCall(): void;
   /**
    * The local user's display name as the meeting page shows it, or undefined when it cannot be read.
    * Feeds `PromptInput.localUserName`. Never logged or traced.
@@ -149,6 +154,20 @@ export const SKIP_MARKER = '[SKIP]';
 
 export type BuildAnswerPrompt = (input: PromptInput) => ChatMessage[];
 
+/**
+ * A screen question (the user asks about a screenshot of the meeting tab): the same context as
+ * `PromptInput`, without a detected target. The model answers what the screen shows, or a recent
+ * question from the captions using the screen.
+ */
+export type ScreenPromptInput = Omit<PromptInput, 'question' | 'allowSelfTarget'> & {
+  /** Text read from the screenshot on the device (OCR), when any was found. */
+  screenText?: ScreenText;
+  /** A screenshot goes with the request (vision models); without it the model only gets `screenText`. */
+  image: boolean;
+};
+
+export type BuildScreenPrompt = (input: ScreenPromptInput) => ChatMessage[];
+
 // Providers (src/providers, run in the background service worker)
 
 export type ProviderId =
@@ -193,9 +212,105 @@ export interface ModelInfo {
   description?: string;
   /** Whether the OpenRouter catalog advertises free text requests. */
   free?: boolean;
+  /** OpenRouter advertises high reasoning effort for this model. */
+  highEffort?: boolean;
+  /** The model accepts image input, from the provider catalog. Absent when the catalog does not say. */
+  images?: boolean;
+}
+
+/**
+ * A picture sent with one request (a screenshot of the meeting tab). It lives only in memory for that
+ * request: never stored, logged or traced.
+ */
+export interface ImageAttachment {
+  mimeType: 'image/jpeg';
+  /** Base64 data without the `data:` prefix. */
+  data: string;
+}
+
+/** One answer option read from the screen, with its label as shown ("B)", "2.", or '' for bullets and plain lines). */
+export interface ScreenOption {
+  label: string;
+  text: string;
+}
+
+/**
+ * Text read from a screenshot on the user's device (OCR), structured for a test question. Like the image it lives
+ * only in memory for one screen question: never stored, logged or traced.
+ */
+export interface ScreenText {
+  /** The question with the text above it; every line read when no options were found. */
+  question: string;
+  /** The answer options in screen order; empty for a plain question. */
+  options: ScreenOption[];
+  /** Checkboxes or "select all that apply": more than one option may be right. */
+  multiSelect: boolean;
+}
+
+/** What a screen question answers from: the screenshot (vision models) and/or the text read from it. */
+export interface ScreenCapture {
+  image?: ImageAttachment;
+  text?: ScreenText;
+  /** Opaque destination identity bound at probe/capture time; generation refuses on mismatch. */
+  destination?: string;
+}
+
+/** Lightweight active document-set summary safe for content scripts (no IDs, filenames or text). */
+export interface ActiveContextSummary {
+  name: string;
+  docCount: number;
+  /** True when actively sending matching context; false when paused. */
+  enabled: boolean;
+  /** True when auto-paused after switching connections until re-confirmed in Settings. */
+  needsConfirm?: boolean;
+}
+
+/** Small structured query sent from a meeting content script to the background for document retrieval. */
+export interface ContextQuery {
+  automatic?: boolean;
+  /** The caption being answered. Search keywords are requested at most once for each. */
+  utteranceId?: string;
+  path: 'answer' | 'screen';
+  /** Primary question or OCR question text (bounded in background). */
+  primary: string;
+  /** Recent utterances for follow-ups or OCR option text (bounded in background). */
+  secondary?: string;
+  /** Meeting topic (tie-breaker only). */
+  topic?: string;
+  /** Compact prompt mode active for this request. */
+  compact?: boolean;
+  /**
+   * The answer prompt may target the user's own speech (a manual answer, or self speech not ignored).
+   * Only relaxes a skip rule when the background rebuilds the trusted prompt; never affects retrieval.
+   */
+  allowSelfTarget?: boolean;
+}
+
+/**
+ * Trusted reference-document block assembled exclusively in the background service worker and
+ * attached at the start of the first user turn. Never accepted from content scripts.
+ */
+export interface ContextBlock {
+  text: string;
+  cacheable: boolean;
 }
 
 export interface GenerateRequest {
+  /**
+   * A background helper request whose failure must not affect the answer: lowest supported reasoning, no
+   * fallback model, and no pause of the connection after an error. Never accepted from a page.
+   */
+  auxiliary?: true;
+  /** Set by the background from the saved settings snapshot. */
+  answerMode?: Settings['answerMode'];
+  /** The prompt also has the text read from the images: without image support, send it without them. */
+  imageOptional?: boolean;
+  /** Opaque destination identity this capture was confirmed for; refused if the active connection changed. */
+  expectedDestination?: string;
+  /** Structured query for background document retrieval (meeting content scripts only). */
+  contextQuery?: ContextQuery;
+  /** Trusted reference-document block set ONLY by the background service worker. */
+  contextBlock?: ContextBlock;
   messages: ChatMessage[];
   model: string;
   maxTokens?: number;
@@ -205,6 +320,8 @@ export interface GenerateRequest {
    * Chrome built-in AI, declare the expected output language instead of parsing it from the prompt.
    */
   answerLanguage?: AnswerLanguage;
+  /** Images for the last user message. Providers whose model cannot take images fail with 'vision-unsupported'. */
+  images?: ImageAttachment[];
 }
 
 export interface TokenUsage {
@@ -238,14 +355,22 @@ export type ProviderErrorReason =
   | 'chrome-ai-wrong-language'
   /** The background refused or stopped a generation: the active connection has no granted consent. */
   | 'consent-required'
+  /** Confirmed pre-stream provider context length overflow (eligible for one retry without documents). */
+  | 'context-overflow'
   | 'empty-completion'
   | 'gemini-free-exhausted'
   | 'gemini-paid-model'
   | 'host-permission'
+  /** The provider rejected the screenshot as invalid or too large. */
+  | 'image-rejected'
   | 'invalid-base-url'
   | 'ollama-no-models'
   | 'ollama-origin'
   | 'token-limit'
+  /** The active model does not accept images (a screen question). */
+  | 'vision-unsupported'
+  /** A screen question for a model without image input found no text to read on the screen. */
+  | 'screen-no-text'
   | 'worker-restarted';
 
 export interface ProviderError {
@@ -260,14 +385,16 @@ export interface ProviderError {
 }
 
 export type StreamChunk =
-  | { type: 'text'; text: string; model?: string; fallback?: boolean }
+  | { type: 'text'; text: string; model?: string; fallback?: boolean | 'window'; contextSourceCount?: number }
   | {
       type: 'done';
       usage?: TokenUsage;
       /** Milliseconds from generation start to the first visible text token. */
       firstTokenMs?: number;
       model?: string;
-      fallback?: boolean;
+      fallback?: boolean | 'window';
+      /** Positive count of unique context files attached to this answer (no raw filenames cross boundaries). */
+      contextSourceCount?: number;
     }
   | { type: 'error'; error: ProviderError };
 
@@ -300,8 +427,15 @@ export type GeneratePortResponse = { requestId: string; chunk: StreamChunk };
 // Answers → UI (src/engine → src/ui)
 
 export type AnswerEvent =
-  | { type: 'start'; answerId: string; question: QuestionCandidate; at: Timestamp }
-  | { type: 'delta'; answerId: string; text: string; model?: string; fallback?: boolean }
+  | {
+      type: 'start';
+      answerId: string;
+      question: QuestionCandidate;
+      at: Timestamp;
+      /** The answer is about a screenshot of the meeting tab (a screen question). */
+      screen?: boolean;
+    }
+  | { type: 'delta'; answerId: string; text: string; model?: string; fallback?: boolean | 'window'; contextSourceCount?: number }
   | {
       type: 'done';
       answerId: string;
@@ -310,7 +444,8 @@ export type AnswerEvent =
       firstTokenMs?: number;
       at: Timestamp;
       model?: string;
-      fallback?: boolean;
+      fallback?: boolean | 'window';
+      contextSourceCount?: number;
     }
   | { type: 'skipped'; answerId: string }
   /** The same speaker answered their own question while an early answer was still in flight. */
@@ -331,6 +466,11 @@ export interface AnswerOrchestrator {
    * "Retry" after an error). Unknown or expired ids fall back to `answerLatest()`.
    */
   retry(answerId: string): void;
+  /**
+   * Answer what a screenshot of the meeting tab shows, with the recent transcript as context (the screen
+   * question). Replaces the answer on screen at once. The image and text are used for this request only.
+   */
+  answerScreen(capture: ScreenCapture): void;
   /** Stop the current answer. */
   cancel(): void;
   onAnswer(listener: (event: AnswerEvent) => void): () => void;
@@ -398,6 +538,12 @@ export type AssistantGate = 'active' | 'no-connection' | 'consent-required';
 
 // Settings (chrome.storage.local, see src/core/settings.ts)
 
+/**
+ * The meeting site Studios works on. Google Meet needs no extra access; the Zoom web client needs the
+ * optional Zoom host permission, requested when the user picks it.
+ */
+export type MeetingPlatform = 'meet' | 'zoom';
+
 export interface OverlaySettings {
   /** px from the top-left corner of the viewport */
   x: number;
@@ -427,6 +573,12 @@ export interface Settings {
   language: AnswerLanguage;
   answerLanguage: AnswerLanguageMode;
   style: AnswerStyle;
+  answerMode: 'fast' | 'think';
+  /**
+   * Where Studios reads captions. Content scripts on the other platform stay idle. Set to 'zoom' only
+   * after the Zoom host permission was granted (see src/zoom/access.ts).
+   */
+  platform: MeetingPlatform;
   /** Answer detected questions automatically. Off = manual hotkey only. */
   autoAnswer: boolean;
   /** Do not react to the local user's own speech. */
@@ -476,6 +628,10 @@ export type PublicSettings = Omit<Settings, 'provider' | 'connections' | 'onboar
    * records themselves (with endpoint origins) never reach the Meet page.
    */
   consented: boolean;
+  /** Capability of the active connection, without revealing its endpoint or catalog. */
+  thinkSupported: boolean;
+  /** Lightweight summary of the session's active context document set, or null when off. */
+  activeContext: ActiveContextSummary | null;
 };
 
 /**
@@ -488,14 +644,25 @@ export type SettingsPatch = Partial<Omit<Settings, 'overlay'>> & { overlay?: Par
 /** The only settings the Meet content script may change. */
 export type ContentSettingsPatch = Pick<
   SettingsPatch,
-  'overlay' | 'autoAnswer' | 'meetingTopic' | 'language' | 'answerLanguage' | 'style' | 'sensitivity'
->;
+  'overlay' | 'autoAnswer' | 'meetingTopic' | 'language' | 'answerLanguage' | 'style' | 'answerMode' | 'sensitivity'
+> & {
+  /** Pause or resume the active context document set for this session. */
+  contextEnabled?: boolean;
+};
 
 /** Name of the long-lived Port the Meet content script uses for settings. */
 export const SETTINGS_PORT = 'suflyor/settings';
 
 /** Content → background over a SETTINGS_PORT port. */
 export type SettingsPortRequest = { type: 'update'; patch: ContentSettingsPatch };
+
+/**
+ * A typed or dragged value a closing extension page hands to the background. `from` is the stored value the
+ * user was changing: the edit is dropped when another window has saved something else since.
+ */
+export type SettingsEdit =
+  | { field: 'meetingTopic'; from: string; to: string }
+  | { field: 'opacity'; from: number; to: number };
 
 /** Background → content: sent on connect and after every change. */
 export type SettingsPortResponse = { type: 'settings'; settings: PublicSettings };

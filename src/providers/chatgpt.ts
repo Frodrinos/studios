@@ -4,12 +4,13 @@ import {
   chatGptRequestPauseItem, parseRateLimitHeaders, parseResetDelayMs, withChatGptRequestPauseLock, type ChatGptRateLimit,
 } from './chatgpt-usage';
 import {
-  asProviderFailure, ProviderFailure, responseFailure,
+  asProviderFailure, failureDetail, ProviderFailure, responseFailure,
 } from './errors';
 import { fetchProvider, tokenUsage } from './http';
-import { openAiReasoningEffort } from './latency-profile';
-import { modelDescription } from './model-catalog';
-import { parseSse } from './sse';
+import { classifyStreamImageFailure, imageDataUrl, imageMessageIndex, withImageFailure } from './images';
+import { openAiReasoningEffort, supportsThink } from './latency-profile';
+import { modelDescription, modelMetadata } from './model-catalog';
+import { parseSse, streamInactivity } from './sse';
 
 export interface ChatGptProviderOptions {
   onRateLimit?: (rateLimit: ChatGptRateLimit) => void;
@@ -20,8 +21,6 @@ export const CHATGPT_PRESET = {
   baseUrl: 'https://api.openai.com/v1',
   defaultModel: 'gpt-6-luna',
 } as const;
-
-const RESPONSE_TIMEOUT_MS = 60_000;
 
 interface ChatGptModelCatalog {
   models?: Array<{
@@ -36,10 +35,13 @@ interface ChatGptModelCatalog {
 
 const gptGeneration = /^gpt-(\d+(?:\.\d+)*)(?:-|$)/i;
 const PLAN_LIMIT = 'subscription_sharing_usage_limit_exceeded';
+/** The service gives no reset time for a plan limit: ask again after a while, not on every caption. */
+const PLAN_LIMIT_RECHECK_MS = 5 * 60_000;
 const TRANSIENT_PLAN_ERRORS = new Set([
   'subscription_sharing_usage_unavailable',
   'subscription_sharing_user_unavailable',
 ]);
+const POLICY_ERRORS = new Set(['invalid_prompt', 'bio_policy', 'misalignment_policy_violation']);
 const GRANT_ERRORS = new Set(['chatpass_v2_scope_not_authorized', 'chatpass_v2_invalid_authorization_context']);
 
 interface ResponsesError {
@@ -72,20 +74,31 @@ function authHeaders(apiKey?: string): Record<string, string> {
   return { Authorization: `Bearer ${token}` };
 }
 
-function buildResponsesBody(request: GenerateRequest, fallbackModel: string) {
+function buildResponsesBody(request: GenerateRequest, model: string, think: boolean) {
   // SIWC requires streaming without storage and accepts system prompts through instructions.
   const instructions = request.messages
     .filter((message) => message.role === 'system')
     .map((message) => message.content)
     .join('\n\n')
     .trim();
-  const input = request.messages
-    .filter((message) => message.role !== 'system')
-    .map((message) => ({ role: message.role, content: message.content }));
+  const turns = request.messages.filter((message) => message.role !== 'system');
+  // Responses API vision: the last user turn becomes `input_text` plus one `input_image` per image.
+  const imageTurn = imageMessageIndex(request, turns);
+  const contextTurn = request.contextBlock ? turns.findIndex((message) => message.role === 'user') : -1;
+  const input = turns.map((message, index) => {
+    const text = index === contextTurn && request.contextBlock
+      ? `${request.contextBlock.text}\n\n${message.content}`
+      : message.content;
+    return {
+      role: message.role,
+      content: index !== imageTurn ? text : [
+        { type: 'input_text', text },
+        ...request.images!.map((image) => ({ type: 'input_image', image_url: imageDataUrl(image), detail: 'high' })),
+      ],
+    };
+  });
 
-  const model = request.model || fallbackModel || CHATGPT_PRESET.defaultModel;
-  // The SIWC backend has been verified with low reasoning effort.
-  const effort = openAiReasoningEffort(model) ? 'low' as const : undefined;
+  const effort = think ? 'high' : openAiReasoningEffort(model) ? 'low' : undefined;
   return {
     model,
     ...(instructions ? { instructions } : {}),
@@ -109,14 +122,9 @@ async function rememberRequestPause(
     const previous = await item.getValue();
     const now = Date.now();
     const retryAfter = parseResetDelayMs(headers.get('Retry-After'), now);
-    const quotaPaused = previous?.error.code === 'quota' &&
-      (previous.until === undefined || previous.until > now);
-    if (quotaPaused && (!isLimit || previous.until === undefined)) return;
+    if (!isLimit && previous?.error.code === 'quota' && previous.until > now) return;
     if (isLimit) {
-      await item.setValue({
-        error: failure.error,
-        ...(retryAfter === undefined ? {} : { until: now + retryAfter }),
-      });
+      await item.setValue({ error: failure.error, until: now + (retryAfter ?? PLAN_LIMIT_RECHECK_MS) });
     } else {
       const backoff = Math.min((previous?.backoff ?? 1000) * 2, 30_000);
       await item.setValue({
@@ -124,6 +132,13 @@ async function rememberRequestPause(
       });
     }
   });
+}
+
+function streamedErrorStatus(status: unknown, code?: string): number {
+  if (typeof status === 'number') return status;
+  if (code === 'server_error') return 500;
+  if (code === 'context_length_exceeded' || code === 'data_residency_mismatch') return 400;
+  return 200;
 }
 
 function chatGptFailure(
@@ -135,16 +150,13 @@ function chatGptFailure(
     (!accessToken || !value.includes(accessToken)) ? value : undefined;
   const code = safe(error?.code);
   const param = safe(error?.param);
-  const requestId = safe(headers.get('openai-request-id')) ?? safe(headers.get('x-request-id'));
   const retryAfter = headers.get('Retry-After') ?? (code === PLAN_LIMIT ? null
     : headers.get('x-ratelimit-reset-requests') ?? headers.get('x-ratelimit-reset-tokens'));
-  const classifiedStatus = streamed && typeof error?.status === 'number' ? error.status : status;
+  // response.failed arrives over HTTP 200 and usually carries only a Responses error code.
+  const classifiedStatus = streamed ? streamedErrorStatus(error?.status, code) : status;
   const failure = responseFailure(classifiedStatus, { error: { code, param, type: safe(error?.type) } }, retryAfter);
   const isAdmissionError = !error && typeof body?.detail === 'string';
-  const detail = [
-    `HTTP ${status}`, isAdmissionError ? 'detail response' : undefined,
-    code, param, requestId ? `request ${requestId}` : undefined,
-  ].filter(Boolean).join(' · ');
+  const detail = failureDetail(status, body);
   let errorCode: ProviderErrorCode = failure.error.code;
   let message = failure.error.message;
   if (status === 403 && isAdmissionError) {
@@ -206,13 +218,7 @@ export function createChatGpt(config: ChatGptConnection, options?: ChatGptProvid
       const generation = gptGeneration.exec(id)?.[1];
       const recommended = id === CHATGPT_PRESET.defaultModel;
       models.push({
-        id,
-        label: typeof entry.display_name === 'string' && entry.display_name.trim()
-          ? entry.display_name.trim()
-          : id,
-        ...(typeof entry.context_window === 'number' && Number.isFinite(entry.context_window)
-          ? { contextTokens: entry.context_window }
-          : {}),
+        ...modelMetadata(id, entry.display_name, entry.context_window),
         ...(generation ? { group: `GPT-${generation}` } : {}),
         ...(recommended ? { recommended, badges: ['fast'] } : {}),
         ...(description ? { description } : {}),
@@ -256,23 +262,26 @@ export function createChatGpt(config: ChatGptConnection, options?: ChatGptProvid
           firstTokenMs = Math.max(0, Math.round(performance.now() - startedAt));
         }
       };
-      const timeout = AbortSignal.timeout(RESPONSE_TIMEOUT_MS);
-      const streamSignal = AbortSignal.any([signal, timeout]);
+      const model = request.model || config.model || CHATGPT_PRESET.defaultModel;
+      const think = request.answerMode === 'think' && supportsThink({ id: 'chatgpt', model });
+      const idle = streamInactivity(signal, think);
+      const streamSignal = idle.signal;
       try {
         const headers = authorization();
         const previousPause = await pause?.getValue();
         streamSignal.throwIfAborted();
-        if (previousPause && (previousPause.until === undefined || previousPause.until > Date.now())) {
+        if (previousPause && previousPause.until > Date.now()) {
           const { code, ...fields } = previousPause.error;
+          const resetUnknown = code === 'quota' && fields.retryAfterMs === undefined;
           throw new ProviderFailure(code, {
             ...fields,
-            retryAfterMs: previousPause.until === undefined ? undefined : previousPause.until - Date.now(),
+            retryAfterMs: resetUnknown ? undefined : previousPause.until - Date.now(),
           });
         }
         async function inferenceFailure(status: number, body: unknown, headers: Headers, streamed = false) {
           const failure = streamed ? chatGptFailure(status, body, headers, config.apiKey, true)
             : mapFailure(status, body, null, headers);
-          if (clientId) await rememberRequestPause(clientId, failure, status, body, headers);
+          if (clientId && !request.auxiliary) await rememberRequestPause(clientId, failure, status, body, headers);
           return failure;
         }
         const response = await fetchProvider(
@@ -285,20 +294,29 @@ export function createChatGpt(config: ChatGptConnection, options?: ChatGptProvid
               Accept: 'text/event-stream',
             },
             signal: streamSignal,
-            body: JSON.stringify(buildResponsesBody(request, config.model)),
+            body: JSON.stringify(buildResponsesBody(request, model, think)),
           },
           observeResponse,
-          (status, body, _retry, headers) => inferenceFailure(status, body, headers),
+          withImageFailure(request, (status, body, _retry, headers) => inferenceFailure(status, body, headers)),
         );
         if (!response.body) throw new ProviderFailure('server');
 
+        let hasText = false;
         async function streamFailure(error: ResponsesError | null | undefined) {
           if (!error) return new ProviderFailure('server');
+          if (typeof error.code === 'string' && POLICY_ERRORS.has(error.code)) {
+            return hasText ? new ProviderFailure('bad-request') : new ProviderFailure('server', { reason: 'chatgpt-no-answer' });
+          }
+          const imageFailure = classifyStreamImageFailure(
+            request,
+            typeof error.status === 'number' ? error.status : 0,
+            { error },
+          );
+          if (imageFailure) return imageFailure;
           return inferenceFailure(response.status, { error }, response.headers, true);
         }
 
-        let hasText = false;
-        for await (const event of parseSse(response.body, streamSignal)) {
+        for await (const event of parseSse(response.body, streamSignal, idle.reset)) {
           if (streamSignal.aborted) break;
           if (event.event === 'error' && !event.data.trim()) throw new ProviderFailure('server');
           if (!event.data.trim()) continue;
@@ -359,10 +377,12 @@ export function createChatGpt(config: ChatGptConnection, options?: ChatGptProvid
         throw new ProviderFailure('server');
       } catch (cause) {
         if (signal.aborted) return;
-        const failure = timeout.aborted
+        const failure = streamSignal.aborted
           ? new ProviderFailure('network', { reason: 'chatgpt-timeout' })
           : asProviderFailure(cause);
         yield { type: 'error', error: failure.error };
+      } finally {
+        idle.clear();
       }
     },
   };

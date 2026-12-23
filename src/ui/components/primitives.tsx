@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
@@ -102,6 +103,11 @@ function getTransitionDurationMs(el: HTMLElement | null): number {
   return maxMs;
 }
 
+/** How long opening waits for two animation frames before expanding anyway (throttled rAF). */
+const COLLAPSIBLE_EXPAND_FALLBACK_MS = 150;
+/** The latest an open Collapsible switches to `overflow: visible`, even if transitionend never fires. */
+const COLLAPSIBLE_SETTLE_LIMIT_MS = 1200;
+
 /**
  * Expands and collapses by animating `grid-template-rows` from 0fr to 1fr, so no height is measured.
  * The content unmounts once collapsed, is `inert` while closing, and gets `overflow: visible` once
@@ -144,6 +150,8 @@ export function Collapsible({
   }
 
   // Opening needs two frames: one to render at 0fr, one to start the transition to 1fr.
+  // A timer fallback guarantees expansion even when rAF is throttled (e.g. a background tab). It waits
+  // long enough that a slow first render still paints the 0fr frame, so the panel animates instead of snapping.
   useLayoutEffect(() => {
     if (!rendered) return;
 
@@ -155,13 +163,21 @@ export function Collapsible({
         setSettled(true);
         return;
       }
+      let done = false;
       let raf2 = 0;
+      const expand = () => {
+        if (done) return;
+        done = true;
+        window.clearTimeout(fallbackTimer);
+        setExpanded(true);
+      };
+      const fallbackTimer = window.setTimeout(expand, COLLAPSIBLE_EXPAND_FALLBACK_MS);
       const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => {
-          setExpanded(true);
-        });
+        raf2 = requestAnimationFrame(expand);
       });
       return () => {
+        done = true;
+        window.clearTimeout(fallbackTimer);
         cancelAnimationFrame(raf1);
         cancelAnimationFrame(raf2);
       };
@@ -178,7 +194,9 @@ export function Collapsible({
     return () => window.clearTimeout(timer);
   }, [open, rendered, expanded, animate]);
 
-  // transitionend does not fire when the transition is skipped, so a timer settles it too.
+  // transitionend does not fire when the transition is skipped, so a timer settles it too. While the rows
+  // transition still runs (it can start late on a slow machine) transitionend finishes the job, and a hard
+  // limit settles it anyway in case that event never arrives.
   useEffect(() => {
     if (!open || !rendered || !expanded || settled) return;
     const duration = getTransitionDurationMs(rootRef.current);
@@ -189,7 +207,11 @@ export function Collapsible({
     const timer = window.setTimeout(() => {
       if (!isRowsTransitionRunning(rootRef.current)) setSettled(true);
     }, Math.min(Math.max(duration + 60, 120), 600));
-    return () => window.clearTimeout(timer);
+    const hardLimit = window.setTimeout(() => setSettled(true), Math.max(COLLAPSIBLE_SETTLE_LIMIT_MS, duration * 3));
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(hardLimit);
+    };
   }, [open, rendered, expanded, settled]);
 
   if (!rendered) return null;
@@ -464,6 +486,9 @@ export function SegmentedControl<T extends string>({
   value,
   options,
   onChange,
+  disabled = false,
+  describedBy,
+  onMouseDown,
   equalWidth = options.length <= 2,
   fullWidth = false,
 }: {
@@ -471,6 +496,9 @@ export function SegmentedControl<T extends string>({
   value: T;
   options: ReadonlyArray<{ value: T; label: string }>;
   onChange: (value: T) => void;
+  disabled?: boolean;
+  describedBy?: string;
+  onMouseDown?: (event: ReactMouseEvent) => void;
   /**
    * Equal grid columns, so the pill is placed by index in CSS. Pass `false` when labels differ a lot in
    * width; the pill is then measured.
@@ -486,7 +514,24 @@ export function SegmentedControl<T extends string>({
   const [animatePill, setAnimatePill] = useState(false);
 
   const selectedIndex = options.findIndex((opt) => opt.value === value);
+  const activeTabIndex = selectedIndex >= 0 ? selectedIndex : 0;
   const labelsKey = options.map((opt) => `${opt.value}:${opt.label}`).join('|');
+
+  const handleRadioKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (disabled || options.length < 2) return;
+    let nextIdx = -1;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIdx = (idx + 1) % options.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIdx = (idx - 1 + options.length) % options.length;
+    }
+    if (nextIdx < 0) return;
+    event.preventDefault();
+    const nextOpt = options[nextIdx];
+    if (!nextOpt) return;
+    onChange(nextOpt.value);
+    buttonRefs.current[nextIdx]?.focus();
+  };
 
   const measure = useCallback(() => {
     if (equalWidth) return;
@@ -551,6 +596,15 @@ export function SegmentedControl<T extends string>({
     };
   }, [equalWidth, measure, labelsKey]);
 
+  const radioColor = (selected: boolean) =>
+    disabled
+      ? selected
+        ? 'var(--sf-text-muted)'
+        : 'var(--sf-text-faint)'
+      : selected
+        ? '#ffffff'
+        : 'var(--sf-text-muted)';
+
   if (equalWidth && options.length > 0) {
     const count = options.length;
     const clampedIndex = Math.max(0, selectedIndex);
@@ -559,11 +613,15 @@ export function SegmentedControl<T extends string>({
         ref={containerRef}
         role="radiogroup"
         aria-label={label}
+        aria-disabled={disabled || undefined}
+        aria-describedby={describedBy}
+        data-sf-disabled={disabled ? 'true' : undefined}
+        onMouseDown={onMouseDown}
         style={{
           ...FIELD_STYLE,
           gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))`,
         }}
-        className={`relative shrink-0 rounded-lg border p-0.5 ${fullWidth ? 'grid w-full' : 'inline-grid'}`}
+        className={`sf-segmented relative shrink-0 rounded-lg border p-0.5 ${fullWidth ? 'grid w-full' : 'inline-grid'}`}
       >
         {selectedIndex >= 0 && (
           <span
@@ -575,17 +633,23 @@ export function SegmentedControl<T extends string>({
             className="sf-segment-pill pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 rounded-md"
           />
         )}
-        {options.map((opt) => {
+        {options.map((opt, idx) => {
           const selected = opt.value === value;
           return (
             <button
               key={opt.value}
+              ref={(el) => {
+                buttonRefs.current[idx] = el;
+              }}
               type="button"
               role="radio"
               aria-checked={selected}
+              disabled={disabled}
+              tabIndex={disabled ? -1 : idx === activeTabIndex ? 0 : -1}
               onClick={() => onChange(opt.value)}
-              style={{ color: selected ? '#ffffff' : 'var(--sf-text-muted)' }}
-              className="relative z-10 cursor-pointer whitespace-nowrap rounded-md px-3 py-1 text-center text-[12px] font-medium transition-colors duration-200 hover:text-[var(--sf-text-strong)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--sf-accent)]"
+              onKeyDown={(e) => handleRadioKeyDown(e, idx)}
+              style={{ color: radioColor(selected) }}
+              className="relative z-10 cursor-pointer whitespace-nowrap rounded-md px-3 py-1 text-center text-[12px] font-medium transition-colors duration-200 hover:not-disabled:text-[var(--sf-text-strong)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--sf-accent)]"
             >
               {opt.label}
             </button>
@@ -600,8 +664,12 @@ export function SegmentedControl<T extends string>({
       ref={containerRef}
       role="radiogroup"
       aria-label={label}
+      aria-disabled={disabled || undefined}
+      aria-describedby={describedBy}
+      data-sf-disabled={disabled ? 'true' : undefined}
+      onMouseDown={onMouseDown}
       style={FIELD_STYLE}
-      className="relative inline-flex shrink-0 rounded-lg border p-0.5"
+      className="sf-segmented relative inline-flex shrink-0 rounded-lg border p-0.5"
     >
       {indicator && (
         <span
@@ -626,15 +694,16 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="radio"
             aria-checked={selected}
+            disabled={disabled}
+            tabIndex={disabled ? -1 : idx === activeTabIndex ? 0 : -1}
             onClick={() => onChange(opt.value)}
+            onKeyDown={(e) => handleRadioKeyDown(e, idx)}
             style={
-              selected
-                ? indicator
-                  ? { color: '#ffffff' }
-                  : { backgroundImage: 'var(--sf-btn-gradient)', backgroundColor: 'var(--sf-btn-bg)', color: '#ffffff' }
-                : { color: 'var(--sf-text-muted)' }
+              selected && !disabled && !indicator
+                ? { backgroundImage: 'var(--sf-btn-gradient)', backgroundColor: 'var(--sf-btn-bg)', color: '#ffffff' }
+                : { color: radioColor(selected) }
             }
-            className="relative z-10 cursor-pointer whitespace-nowrap rounded-md px-3 py-1 text-center text-[12px] font-medium transition-colors duration-200 hover:text-[var(--sf-text-strong)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--sf-accent)]"
+            className="relative z-10 cursor-pointer whitespace-nowrap rounded-md px-3 py-1 text-center text-[12px] font-medium transition-colors duration-200 hover:not-disabled:text-[var(--sf-text-strong)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--sf-accent)]"
           >
             {opt.label}
           </button>

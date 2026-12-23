@@ -1,4 +1,6 @@
+import { supportsThink } from '@/src/providers/latency-profile';
 import type {
+  ActiveContextSummary,
   AnswerLanguage,
   ContentSettingsPatch,
   OverlaySettings,
@@ -14,9 +16,11 @@ import { hasActiveConsent, normalizeConsents } from './consent';
 export const DEFAULT_SETTINGS: Settings = {
   provider: null,
   connections: {},
-  language: 'ru',
+  language: 'en',
   answerLanguage: 'auto',
   style: 'short',
+  answerMode: 'fast',
+  platform: 'meet',
   autoAnswer: true,
   ignoreSelf: true,
   sensitivity: 'balanced',
@@ -71,7 +75,7 @@ function normalizeConnections(provider: unknown, connections: unknown): Pick<Set
 /** Maps a browser UI locale tag (e.g. "uk", "uk-UA", "ru-RU", "en-US") to a supported UI language. */
 export function resolveDefaultUiLanguage(uiLanguage?: string | null): AnswerLanguage {
   const primary = uiLanguage?.trim().toLowerCase().split(/[-_]/)[0];
-  return primary === 'uk' ? 'uk' : 'ru';
+  return isAnswerLanguage(primary) ? primary : 'en';
 }
 
 /**
@@ -90,7 +94,9 @@ export function normalizeSettings(
     consents: normalizeConsents(stored.consents, connections.connections),
     language: isAnswerLanguage(stored.language) ? stored.language : defaultLanguage,
     answerLanguage: isAnswerLanguageMode(stored.answerLanguage) ? stored.answerLanguage : 'auto',
+    answerMode: stored.answerMode === 'think' ? 'think' : 'fast',
     sensitivity: isDetectorSensitivity(stored.sensitivity) ? stored.sensitivity : 'balanced',
+    platform: isMeetingPlatform(stored.platform) ? stored.platform : 'meet',
     overlay: { ...DEFAULT_SETTINGS.overlay, ...stored.overlay },
     animations: typeof stored.animations === 'boolean' ? stored.animations : true,
     onboardingDone: stored.onboardingDone === true,
@@ -108,17 +114,37 @@ function toPublicConnection({ id, model }: ProviderConfig): PublicConnection {
   return { id, model };
 }
 
+function sanitizeActiveContext(value: unknown): ActiveContextSummary | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Partial<ActiveContextSummary>;
+  if (typeof raw.name !== 'string' || !raw.name.trim()) return null;
+  if (typeof raw.docCount !== 'number' || !Number.isInteger(raw.docCount) || raw.docCount < 0) return null;
+  if (typeof raw.enabled !== 'boolean') return null;
+  return {
+    name: raw.name.slice(0, 120),
+    docCount: raw.docCount,
+    enabled: raw.enabled,
+    ...(raw.needsConfirm === true ? { needsConfirm: true } : {}),
+  };
+}
+
 /**
  * Strips secrets so settings can be handed to the Meet content script. Built field by field so a
  * new Settings field never reaches the Meet page without a deliberate change here.
  */
-export function toPublicSettings(settings: Settings): PublicSettings {
+export function toPublicSettings(
+  settings: Settings,
+  activeContext: ActiveContextSummary | null = null,
+): PublicSettings {
   return {
     provider: settings.provider ? toPublicConnection(settings.provider) : null,
     connections: listConnections(settings).map(toPublicConnection),
     language: settings.language,
     answerLanguage: settings.answerLanguage,
     style: settings.style,
+    answerMode: settings.answerMode,
+    thinkSupported: supportsThink(settings.provider),
+    platform: settings.platform,
     autoAnswer: settings.autoAnswer,
     ignoreSelf: settings.ignoreSelf,
     sensitivity: settings.sensitivity,
@@ -127,6 +153,7 @@ export function toPublicSettings(settings: Settings): PublicSettings {
     overlay: { ...settings.overlay },
     animations: settings.animations,
     consented: hasActiveConsent(settings),
+    activeContext: sanitizeActiveContext(activeContext),
   };
 }
 
@@ -135,24 +162,30 @@ export function normalizePublicSettings(
   value: Partial<PublicSettings> | Partial<Settings> | null | undefined,
 ): PublicSettings {
   const { connections, ...rest } = value ?? {};
-  if (!Array.isArray(connections)) return toPublicSettings(normalizeSettings(value as Partial<Settings>));
+  const activeContext = 'activeContext' in rest ? sanitizeActiveContext(rest.activeContext) : null;
+  if (!Array.isArray(connections)) return toPublicSettings(normalizeSettings(value as Partial<Settings>), activeContext);
   // The port sends connections as an array in save order; rebuild the record keeping that order.
   const record: Partial<Record<string, ProviderConfig>> = Object.fromEntries(
     connections.map((config, index) => [config?.id, { ...config, savedAt: index }]),
   );
   const provider = rest.provider ? record[rest.provider.id] ?? rest.provider : rest.provider;
-  const settings = toPublicSettings(normalizeSettings({ ...rest, provider, connections: record } as Partial<Settings>));
+  const settings = toPublicSettings(normalizeSettings({ ...rest, provider, connections: record } as Partial<Settings>), activeContext);
   // The port carries the consent result, not the records: keep it, never true without a provider.
   const consented = 'consented' in rest && rest.consented === true && settings.provider !== null;
-  return { ...settings, consented };
+  const thinkSupported = 'thinkSupported' in rest && rest.thinkSupported === true && settings.provider !== null;
+  return { ...settings, consented, thinkSupported };
 }
 
 function isAnswerLanguage(value: unknown): value is AnswerLanguage {
-  return value === 'ru' || value === 'uk';
+  return value === 'ru' || value === 'uk' || value === 'en';
 }
 
 function isAnswerLanguageMode(value: unknown): value is Settings['answerLanguage'] {
-  return value === 'auto' || value === 'ru' || value === 'uk';
+  return value === 'auto' || isAnswerLanguage(value);
+}
+
+function isMeetingPlatform(value: unknown): value is Settings['platform'] {
+  return value === 'meet' || value === 'zoom';
 }
 
 function isDetectorSensitivity(value: unknown): value is Settings['sensitivity'] {
@@ -160,7 +193,7 @@ function isDetectorSensitivity(value: unknown): value is Settings['sensitivity']
 }
 
 const CONTENT_PATCH_KEYS = [
-  'overlay', 'autoAnswer', 'meetingTopic', 'language', 'answerLanguage', 'style', 'sensitivity',
+  'overlay', 'autoAnswer', 'meetingTopic', 'language', 'answerLanguage', 'style', 'answerMode', 'sensitivity', 'contextEnabled',
 ] as const;
 
 /** Keeps only the fields the content script may change, with basic type checks. */
@@ -177,8 +210,10 @@ export function sanitizeContentPatch(patch: unknown): ContentSettingsPatch {
       (key === 'meetingTopic' && typeof value === 'string' && value.length <= 500) ||
       (key === 'language' && isAnswerLanguage(value)) ||
       (key === 'answerLanguage' && isAnswerLanguageMode(value)) ||
+      (key === 'answerMode' && (value === 'fast' || value === 'think')) ||
       (key === 'style' && (value === 'short' || value === 'detailed')) ||
-      (key === 'sensitivity' && isDetectorSensitivity(value));
+      (key === 'sensitivity' && isDetectorSensitivity(value)) ||
+      (key === 'contextEnabled' && typeof value === 'boolean');
     if (ok) out[key] = key === 'overlay' ? sanitizeOverlay(value as Record<string, unknown>) : value;
   }
   return out as ContentSettingsPatch;
@@ -205,7 +240,18 @@ function sanitizeOverlay(value: Record<string, unknown>): Partial<OverlaySetting
  * Applies a settings patch: top-level fields replace, `overlay` fields merge into the current overlay.
  * The store runs it under the settings lock; pages use it for optimistic state.
  */
-export function applySettingsPatch<T extends Pick<Settings, 'overlay'>>(settings: T, patch: SettingsPatch): T {
-  const { overlay, ...rest } = patch;
-  return { ...settings, ...rest, overlay: overlay ? { ...settings.overlay, ...overlay } : settings.overlay } as T;
+export function applySettingsPatch<T extends Pick<Settings, 'overlay'>>(
+  settings: T,
+  patch: SettingsPatch & { contextEnabled?: boolean },
+): T {
+  const { overlay, contextEnabled, ...rest } = patch;
+  const next = {
+    ...settings,
+    ...rest,
+    overlay: overlay ? { ...settings.overlay, ...overlay } : settings.overlay,
+  } as T & { activeContext?: ActiveContextSummary | null };
+  if (typeof contextEnabled === 'boolean' && next.activeContext && !next.activeContext.needsConfirm) {
+    next.activeContext = { ...next.activeContext, enabled: contextEnabled };
+  }
+  return next;
 }

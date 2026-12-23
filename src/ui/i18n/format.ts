@@ -8,6 +8,11 @@ export function pluralSlavic(count: number, one: string, few: string, many: stri
   return many;
 }
 
+/** The count with the matching noun form: `2 файла`. */
+export function formatSlavicCount(count: number, one: string, few: string, many: string): string {
+  return `${count} ${pluralSlavic(count, one, few, many)}`;
+}
+
 export function formatCompactCount(count: number): string {
   const safe = Math.max(0, Math.round(count));
   if (safe >= 1_000_000) {
@@ -32,4 +37,15 @@ export function formatDurationParts(
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   return minutes > 0 ? `${hours} ${units.hour} ${minutes} ${units.min}` : `${hours} ${units.hour}`;
+}
+
+/** Section-by-section overrides of a strings object: each listed section replaces only the keys it names. */
+export type StringOverrides<T> = { [K in keyof T]?: Partial<T[K]> };
+
+export function withOverrides<T extends object>(base: T, overrides: StringOverrides<T>): T {
+  const merged = { ...base } as Record<string, unknown>;
+  for (const [key, section] of Object.entries(overrides)) {
+    merged[key] = { ...(merged[key] as object), ...(section as object) };
+  }
+  return merged as T;
 }

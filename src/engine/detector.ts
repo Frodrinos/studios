@@ -106,6 +106,7 @@ export function createQuestionDetector(options: QuestionDetectorOptions = {}): Q
       const raw = utterance.text.trim().replace(/\s+/g, ' ');
       if (!raw) return null;
 
+      if (!/[?？]/.test(raw) && isReportedStatement(raw.toLowerCase())) return null;
       const normalized = W.normalizeForDetector(raw);
       const cues = analyze(normalized);
       if (cues.tokens.length === 0) return null;
@@ -130,6 +131,18 @@ export function createQuestionDetector(options: QuestionDetectorOptions = {}): Q
       return { utteranceId: utterance.id, question: raw, speaker: utterance.speaker, confidence, speculative: !utterance.final };
     },
   };
+}
+
+/** A declarative main clause around an embedded question. Check punctuation
+ * before normalization, and leave explicitly marked questions alone. */
+function isReportedStatement(raw: string): boolean {
+  // Captions often drop the question mark, so anything said after the statement may be a real question.
+  if (/[.!;…]\s+\S|, (?:so|but|now|then|но|а|поэтому|тогда|теперь|але|та|тому|тоді|тепер|тож) /u.test(raw)) return false;
+  return /^(?:когда|коли|when) [^,.!]+, (?:я|мы|ми|они|вони|i|we|they) (?:покаж|расскаж|розкаж|начн|почн|буд|перейд|will |can )/u.test(raw)
+    || /^(?:как|як|почему|чому|что|що|где|де) [^,.!]+, (?:мы|ми|я) (?:уже |вже )?(?:разобра|розібра|обсуди|обговор|рассмотр|розгляну|выясни)/u.test(raw)
+    || /^how to .+ (?:is|was) (?:the |a |our )?(?:title|heading|name) of /u.test(raw)
+    || /^(?:we|they|i|he|she) (?:asked|explained|discussed|examined) (?:why|how|where|when|what|whether) /u.test(raw)
+    || /^(?:today |next )?(?:we|i) (?:will|shall) .+ (?:discussing|explaining|examining) (?:why|how|where|when|what|whether) /u.test(raw);
 }
 
 function scoreQuestion(normalized: string, cues: Cues, hasPriorContext: boolean): number | null {
@@ -165,6 +178,7 @@ function scoreQuestion(normalized: string, cues: Cues, hasPriorContext: boolean)
 
   let confidence = base;
   if (hasRhetorical) confidence -= RHETORICAL_PENALTY;
+  if (hasRhetorical && W.ENGLISH_RHETORICAL.test(normalized)) confidence = Math.min(confidence, SELF_ANSWERED_CONFIDENCE);
   if (cues.selfAnswered) confidence = Math.min(confidence, SELF_ANSWERED_CONFIDENCE);
   if (cues.logisticsQuestion) confidence = Math.min(confidence, LOGISTICS_QUESTION_CONFIDENCE);
   return Math.max(0.1, Math.min(1, Math.round(confidence * 100) / 100));
@@ -234,13 +248,41 @@ function analyze(normalized: string): Cues {
     contextual,
     imperative,
     weak: weak.length > 0 ? Math.max(...weak) : null,
-    yesNo: W.YES_NO_PATTERNS.some((re) => re.test(cleaned)),
+    yesNo: tokens.some(englishInversionAt) || W.YES_NO_PATTERNS.some((re) => re.test(cleaned)),
     logistics,
     questionMark: text.includes('?'),
     selfAnswered: isSelfAnswered(text),
     logisticsQuestion: isShort && logistics && !imperative && tokens.some((t, i) =>
       W.WHO_WHEN.has(t.fold) || (W.HOW_MANY.has(t.fold) && W.TIME_PREPOSITIONS.has(tokens[i - 1]?.fold ?? ''))),
   };
+}
+
+/** English questions invert the subject and auxiliary, even without punctuation in live captions. */
+function englishInversionAt(token: Token, i: number, tokens: Token[]): boolean {
+  if (!W.ENGLISH_AUXILIARIES.has(token.fold)) return false;
+  const subject = tokens[i + 1];
+  if (!subject || subject.sentence !== token.sentence) return false;
+  // A name can precede a direct request without a comma ("Sam could you …").
+  if (token.head !== 0) return token.head === 1 && subject.norm === 'you' && /^(?:can|could|would|will)$/.test(token.norm);
+  if (W.ENGLISH_SUBJECTS.has(subject.fold)) return true;
+  // Noun subjects need a predicate. Exclude common imperative and fragment openings.
+  if (!/^[a-z]/.test(subject.norm) || /^(?:not|be|been|being|just|please)$/.test(subject.norm)) return false;
+  if (token.norm === 'have' && /^(?:a|an|some)$/.test(subject.norm)) return false;
+  const predicate = tokens[i + 2];
+  if (!predicate || predicate.sentence !== token.sentence) return false;
+  const hasDeterminer = W.ENGLISH_DETERMINERS.has(subject.fold);
+  // Month ("May sales increased") and proper name ("Will Smith joined") are statements with bare nouns.
+  if (!hasDeterminer && W.ENGLISH_AMBIGUOUS_AUX.has(token.fold)) return false;
+  // Modal and do-support inversions govern a base verb, never a finite past-tense predicate ("Can opener broke").
+  if (!hasDeterminer && W.ENGLISH_MODAL_OR_DO.has(token.fold) && isEnglishPastVerb(predicate.norm, predicate.fold)) {
+    return false;
+  }
+  return true;
+}
+
+function isEnglishPastVerb(norm: string, fold: string): boolean {
+  if (W.ENGLISH_IRREGULAR_PAST.has(fold)) return true;
+  return norm.length >= 4 && norm.endsWith('ed') && !W.ENGLISH_BASE_ED_VERBS.has(fold);
 }
 
 function tokenize(text: string): Token[] {
@@ -328,6 +370,20 @@ function isInterrogative(tokens: Token[], i: number): boolean {
 function embeddedAt(tokens: Token[], i: number): boolean {
   const prev = tokens[i - 1];
   const { fold } = tokens[i]!;
+  if (W.ENGLISH_WH.has(fold)) {
+    // Relative and reported clauses ("we know why", "this is where", "we know what is going on") are embedded.
+    // Only allow a single vocative name before a direct inverted WH-question ("Chris what do you think").
+    const next = tokens[i + 1]?.norm ?? '';
+    if (tokens[i]!.head > 0) {
+      const prevFold = tokens[i - 1]?.fold ?? '';
+      const vocativeDirect = tokens[i]!.head === 1 &&
+        !W.ENGLISH_EMBEDDING_HEADS.has(prevFold) &&
+        !W.ENGLISH_SUBJECTS.has(prevFold) &&
+        (W.QUESTION_AUXILIARIES.has(next) || /^(?:has|have|had)$/.test(next));
+      if (!vocativeDirect) return true;
+    }
+    if ((fold === 'when' || fold === 'what') && /^(?:i|we|you|they|he|she|it)$/.test(next)) return true;
+  }
   if (prev) {
     if (W.PRESENTATIVES.has(prev.fold) || (prev.fold === FROM && W.UK_PRESENTATIVE_TARGETS.has(fold))) return true;
     if (W.CORRELATIVES.has(prev.fold)) return true;
@@ -451,6 +507,8 @@ function isImperativeLike(token: Token): boolean {
 function imperativeAt(tokens: Token[], i: number): 'curated' | 'morph' | 'lets' | null {
   const token = tokens[i]!;
   const { fold, norm } = token;
+  // English infinitives and imperatives share a form. Avoid "we will explain" and "to calculate".
+  if (/^[a-z]/.test(norm) && token.head > 0 && tokens[i - 1]?.norm !== 'please') return null;
   if (W.IMPERATIVE_VERBS.has(fold) || nearMiss(fold, IMPERATIVE_LIST, true)) return 'curated';
   if (DAVAI.has(fold)) {
     const next = nextContent(tokens, i);
@@ -630,6 +688,7 @@ function isSelfAnswered(text: string): boolean {
   if (lastQ === -1) return answeredInline(tokenize(text));
   const tail = text.slice(lastQ + 1).trim();
   if (!tail) return false;
+  if (/^(?:because|the answer is|that['’]s because)\b/.test(tail)) return true;
   if (W.SELF_ANSWER_TAIL_PATTERN.test(tail) || /^(?:как|як)\s+(?:же|ж)(?!\p{L})/u.test(tail)) return true;
   const tailCues = analyze(tail);
   if (tailCues.strong || tailCues.contextual || tailCues.imperative || tailCues.weak !== null || tailCues.yesNo) return false;

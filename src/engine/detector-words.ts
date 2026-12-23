@@ -69,7 +69,7 @@ export const FUZZY_EXCLUSIONS = words('столько стільки оттуд�
 export const CONTEXTUAL_INTERROGATIVES = words(`
   что шо што шта чо че чего чему как где когда кто который которая которое которые
   що чого як де коли хто котрий котра котре котрі котрій
-  what how
+  what how whats hows whos wheres whens whys
 `);
 
 /** Contextual interrogatives that are mostly conjunctions mid-sentence ("когда мы закончим"). */
@@ -110,7 +110,7 @@ export const IMPERATIVE_VERBS = words(`
   покажи покажіть напиши напишіть запиши запишіть перефразуй перефразуйте спробуй спробуйте
   перевір перевірте переклади перекладіть намалюй намалюйте зобрази зобразіть накресли накресліть спрости спростіть
   проаналізуй проаналізуйте придумай придумайте виправ виправте доповни доповніть
-  explain describe compare define calculate compute solve prove derive implement propose formulate evaluate estimate analyze analyse summarize
+  explain describe compare define calculate compute solve prove derive implement propose formulate evaluate estimate analyze analyse summarize design justify simplify demonstrate outline
 `);
 
 /** Imperative-looking forms that are discourse asides or apologies, not tasks. */
@@ -174,6 +174,7 @@ export const IMPERATIVE_PHRASE_PATTERNS: readonly RegExp[] = [
   /(?<!\p{L})(?:сделай(?:те)?\s+вывод|зроби(?:ть|іть)?\s+висновок|дай(?:те)?\s+(?:ответ|відповідь|определение|визначення))(?!\p{L})/u,
   /(?<!\p{L})(?:хотел\p{L}*|хочу|хотим|хотілося|хотів|хотіла|хочемо)\s+(?:бы\s+|б\s+)?(?:услышать|узнать|послушать|почути|дізнатися|послухати)(?!\p{L})/u,
   /(?<!\p{L})(?:ваше|твое|ваша|твоя|твоє)\s+(?:мнение|думка|мнения|бачення|видение)(?!\p{L})/u,
+  /^(?:please\s+)?(?:walk|talk)\s+(?:me|us)\s+through\b/u,
   /(?<!\p{L})(?:tell\s+(?:me|us)|give\s+(?:me\s+|us\s+)?an?\s+example|write\s+a|show\s+(?:me\s+|us\s+)?how|name\s+(?:the|a|two|three)|list\s+the|find\s+the)(?!\p{L})/u,
 ];
 
@@ -198,12 +199,43 @@ export const FIRST_PLURAL_RE = /(?:ем|им|ймо|емо|имо|імо|ьмо)
 /** Finite verb endings after a clause-initial contextual interrogative ("що отримаємо", "что делает"). */
 export const FINITE_VERB_RE = /(?:ет|ит|ут|ют|ат|ят|ем|им|ете|ите|ешь|ишь|тся|ться|емо|имо|ємо|їмо|ить|еть|ать|ять|ює|ує|ає|яє)$/u;
 
+export const ENGLISH_AUXILIARIES = words(`
+  am is are was were do does did have has had can could may might must shall will would should
+  isnt arent wasnt werent dont doesnt didnt havent hasnt hadnt cant couldnt wont wouldnt shouldnt
+`);
+export const ENGLISH_SUBJECTS = words('i you we it they this that there he she');
+/** Determiners and quantifiers that unambiguously open an inverted English noun-phrase subject. */
+export const ENGLISH_DETERMINERS = words(`
+  the a an this that these those my your our their his her its any some all each every both no one
+  anyone anybody anything everyone everybody everything someone somebody something nobody nothing
+`);
+/** Auxiliaries that also open common noun phrases (month "May", name "Will") when followed by a bare noun. */
+export const ENGLISH_AMBIGUOUS_AUX = words('may will');
+/** Modal and do-support auxiliaries that cannot govern a finite past-tense verb predicate. */
+export const ENGLISH_MODAL_OR_DO = words(`
+  do does did can could may might must shall will would should
+  dont doesnt didnt cant couldnt wont wouldnt shouldnt
+`);
+/** Base verbs ending in -ed that are NOT past tense ("succeed", "need", "embed"). */
+export const ENGLISH_BASE_ED_VERBS = words('need feed seed bleed speed succeed proceed exceed embed shed wed heed breed');
+/** Common irregular English past-tense forms that cannot follow a modal or do-support auxiliary. */
+export const ENGLISH_IRREGULAR_PAST = words(`
+  was were had did went came made said took gave got left found told became began wrote spoke ran
+  sat stood kept held brought thought knew felt saw heard met paid sent built spent lost won sold
+  fell rose grew drew drove broke chose wore
+`);
+/** Words right before a WH-word that embed a clause rather than addressing a vocative ("see what is…"). */
+export const ENGLISH_EMBEDDING_HEADS = words(`
+  know knows knew see sees saw check checks show shows explain explains explained tell tells told
+  understand remember think believe notice mention describe discuss mean means depends matters
+  is are was were be about of on in for to with from by at
+`);
+
 export const YES_NO_PATTERNS: readonly RegExp[] = [
   /(?<!\p{L})(?!(?:вряд|едва)\s+ли)\p{L}+\s+ли(?!\p{L})/u,
   /^(?:(?:а|і|та|ну)\s+)?чи\s+\p{L}+/u,
   /(?<!\p{L})чи\s+(?:мож|варто|є|буде|треба|потріб|не\s)/u,
   /(?<!\p{L})(?:или|або|чи)\s+(?:нет|не|как|что|да|ні|як|що|так)(?:\s*[?.!]|$)/u,
-  /^(?:can|could|would|do|does|did|is|are|was|were|will|should|have|has)\s+(?:you|we|it|they|this|that|there|he|she)\b/u,
 ];
 
 /** Intonation-only questions to the listener: "у вас есть опыт…", "ти працював з…"; implicit confusion. */
@@ -217,6 +249,7 @@ export const SECOND_PERSON_PRONOUNS = words('ты вы ти ви');
 
 export const FOLLOW_UP_PATTERNS: readonly RegExp[] = [
   /^(?:(?:а|и|і|ну|тогда|тоді)\s+)+(?:если|якщо)(?!\p{L})/u,
+  /^any\s+(?:other\s+)?(?:examples?|alternatives?|ideas?|thoughts?)\b/u,
   /^(?:what|how)\s+about\b/u,
   /^(?:what|and)\s+if\b/u,
 ];
@@ -242,6 +275,7 @@ export const NON_QUESTION_IDIOMS: readonly RegExp[] = [
  * that contain no content interrogative or task imperative.
  */
 export const SHORT_TECH_CHECK_PATTERNS: readonly RegExp[] = [
+  /\b(?:see (?:the|my) slides|(?:my|your|the) (?:microphone|mic|audio|camera) (?:working|on|off)|hear (?:us|everyone))\b/u,
   /(?<!\p{L})(?:слышно|чутно|чути\s+мене|алло|раз\s+раз|раз\s+два|расшар\p{L}*|hear\s+me|see\s+my\s+screen|screen\s+share|share\s+(?:my|your)\s+screen|on\s+mute|unmute|muted)(?!\p{L})/u,
   /(?<!\p{L})(?:видно|видать|видите|видишь|бачиш|бачите|бачать)\s+(?:\p{L}+\s+){0,3}(?:экран\p{L}*|екран\p{L}*|презентац\p{L}*|демонстрац\p{L}*|окн\p{L}*|окош\p{L}*|вікн\p{L}*|віконц\p{L}*|курсор\p{L}*|слайд\p{L}*|вкладк\p{L}*|рабоч\p{L}*\s+стол\p{L}*|робоч\p{L}*\s+стіл)(?!\p{L})/u,
   /(?<!\p{L})(?:слышите|слышишь|слышно|чуєте|чуєш|чутно)\s+(?:\p{L}+\s+){0,3}(?:эхо|ехо|відлун\p{L}*|шум|гул|свист\p{L}*|фон|треск|тріск|писк\p{L}*)(?!\p{L})/u,
@@ -257,11 +291,14 @@ export const SHORT_GREETING_PATTERNS: readonly RegExp[] = [
   /(?<!\p{L})(?:привет\p{L}*|здравствуй\p{L}*|здрасьте|здрасте|драсьте|добр\p{L}+\s+(?:день|вечер|утро|ранок|вечір)|доброе\s+утро|до\s+(?:встречи|свидания|завтра|понедельника|побачення|зустрічі|понеділка)|спасибо|благодарю|хорошего\s+\p{L}+|пока|вітаю|привіт\p{L}*|дякую|гарн\p{L}+\s+\p{L}+|бувайте|hi|hello|bye|thanks|thank\s+you|good\s+(?:morning|evening|afternoon))(?!\p{L})/u,
 ];
 
+export const ENGLISH_WH = words('what how why where when which who whom whose');
+export const ENGLISH_RHETORICAL = /\b(?:who cares|why bother|what could go wrong|who would doubt)\b/u;
+
 /** Rhetorical particles and idioms: lower confidence rather than dropping the candidate. */
 export const RHETORICAL_PATTERNS: readonly RegExp[] = [
   /(?<!\p{L})(?:разве|неужели|кто\s+бы\s+сомневался|какой\s+смысл|куда\s+уж|стоило\s+ли)(?!\p{L})/u,
   /(?<!\p{L})(?:хіба|невже|хто\s+б\s+міг\s+подумати|який\s+сенс|куди\s+вже)(?!\p{L})/u,
-  /(?<!\p{L})(?:who\s+cares|why\s+bother|what\s+could\s+go\s+wrong|who\s+would\s+doubt)(?!\p{L})/u,
+  ENGLISH_RHETORICAL,
   // Exclamative "же": "кто ж откажется", "де ж подівся", "какой же это эксперимент" (not the follow-up "а как же …").
   /(?<!\p{L}|(?<!\p{L})а\s)(?:как|что|где|куда|кто|какой|какая|какое|кому|чего|чем|як|що|шо|де|куди|хто|який|яка|яке|чого|чим)\s+(?:же|ж)(?!\p{L})/u,
   // Proverb and idiom markers: "а судьи кто, как говорится", "кому, как не нам", "где это видано".

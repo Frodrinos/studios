@@ -1,4 +1,5 @@
-import { formatCompactCount, pluralSlavic } from './format';
+import type { AnswerLanguage } from '@/src/core/contracts';
+import { formatCompactCount, pluralSlavic, type StringOverrides } from './format';
 
 export interface PopupSurfaceStrings {
   popup: {
@@ -42,6 +43,49 @@ export interface PopupSurfaceStrings {
     popupIdle: string;
   };
 }
+
+export const POPUP_EN: PopupSurfaceStrings = {
+  popup: {
+    tabStatus: 'Status',
+    tabSettings: 'Settings',
+    viewSwitchLabel: 'Section',
+    onMeet: 'Google Meet tab',
+    notOnMeet: 'Open Google Meet',
+    captionsLabel: 'Captions',
+    captionsOn: 'On',
+    captionsOff: 'Off (press C)',
+    captionsUnknown: 'Waiting for a call',
+    providerLabel: 'Provider',
+    notConfigured: 'Not configured',
+    overlayVisibleLabel: 'Show overlay in Meet',
+    overlayHiddenPrefix: 'Hidden',
+    shortcutUnassigned: 'no shortcut assigned',
+    shortcutConfigure: 'Configure',
+    autoAnswerLabel: 'Auto-answer',
+    topicLabel: 'Meeting topic',
+    topicHint: 'Give the model context for more accurate answers',
+    topicPlaceholder: 'For example, React project review',
+    topicSave: 'Save topic',
+    topicSaved: 'Saved',
+    topicEdit: 'Edit topic',
+    topicClear: 'Clear topic',
+    connectProvider: 'Connect AI',
+    finishSetup: 'Finish setup',
+  },
+  usage: {
+    todayLabel: 'Today',
+    thisCallLabel: 'This call',
+    remainingLabel: 'Remaining allowance',
+    formatAnswers: (count) => `${count} ${count === 1 ? 'answer' : 'answers'}`,
+    formatTokens: (total) => `${formatCompactCount(total)} ${total === 1 ? 'token' : 'tokens'}`,
+  },
+  mascot: {
+    popupReady: 'Tisha is listening to the call',
+    popupNeedCaptions: 'Tisha is waiting for Meet captions',
+    popupNeedProvider: 'Connect AI to wake Tisha',
+    popupIdle: 'Tisha is resting until your next call',
+  },
+};
 
 export const POPUP_RU: PopupSurfaceStrings = {
   popup: {
@@ -126,5 +170,36 @@ export const POPUP_UK: PopupSurfaceStrings = {
     popupNeedCaptions: 'Тиша чекає субтитри в Meet',
     popupNeedProvider: 'Підключіть ШІ, щоб розбудити Тишу',
     popupIdle: 'Тиша відпочиває до наступного дзвінка',
+  },
+};
+
+/** What differs when Zoom is the platform. */
+export const POPUP_ZOOM: Record<AnswerLanguage, StringOverrides<PopupSurfaceStrings>> = {
+  en: {
+    popup: {
+      onMeet: 'Zoom tab',
+      notOnMeet: 'Open Zoom',
+      captionsOff: 'Off (click CC)',
+      overlayVisibleLabel: 'Show overlay in Zoom',
+    },
+    mascot: { popupNeedCaptions: 'Tisha is waiting for Zoom captions' },
+  },
+  ru: {
+    popup: {
+      onMeet: 'Вкладка Zoom',
+      notOnMeet: 'Откройте Zoom',
+      captionsOff: 'Выключены (кнопка CC)',
+      overlayVisibleLabel: 'Окно на Zoom',
+    },
+    mascot: { popupNeedCaptions: 'Тиша ждёт субтитры в Zoom' },
+  },
+  uk: {
+    popup: {
+      onMeet: 'Вкладка Zoom',
+      notOnMeet: 'Відкрийте Zoom',
+      captionsOff: 'Вимкнено (кнопка CC)',
+      overlayVisibleLabel: 'Вікно на Zoom',
+    },
+    mascot: { popupNeedCaptions: 'Тиша чекає субтитри в Zoom' },
   },
 };

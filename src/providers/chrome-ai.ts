@@ -1,7 +1,9 @@
 import type { AIProvider, ModelInfo } from '@/src/core/contracts';
 import {
   availabilityError,
+  CHROME_AI_IMAGE_INPUTS,
   CHROME_AI_MODEL,
+  CHROME_AI_PROBE,
   chromeAiRunner,
   languageModelGlobal,
   toChromeAiError,
@@ -19,7 +21,7 @@ export {
 export async function getChromeAiAvailability(): Promise<ChromeAiAvailability> {
   try {
     const model = languageModelGlobal();
-    return model ? await model.availability({}) : 'unavailable';
+    return model ? await model.availability(CHROME_AI_PROBE) : 'unavailable';
   } catch {
     return 'unavailable';
   }
@@ -67,4 +69,14 @@ export function createChromeAi(): AIProvider {
       }
     },
   };
+}
+
+/** Whether Chrome built-in AI can take an image with the prompt on this device (the screen question). */
+export async function chromeAiAcceptsImages(): Promise<boolean> {
+  try {
+    const model = languageModelGlobal();
+    return model ? (await model.availability(CHROME_AI_IMAGE_INPUTS)) !== 'unavailable' : false;
+  } catch {
+    return false;
+  }
 }
