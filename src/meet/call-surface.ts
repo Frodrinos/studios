@@ -27,6 +27,10 @@ export type CallSurfaceReason = 'marker' | 'fallback';
 
 export interface CallSurfaceWaitOptions {
   root?: ParentNode;
+  /** Whether the page shows a call. Default: Meet's markers (`isCallSurface`). */
+  isCallSurface?: (root: ParentNode) => boolean;
+  /** Whether a URL is a meeting page, for the fallback. Default: a Meet meeting URL. */
+  isCallUrl?: (url: string) => boolean;
   /** The page URL, read on every check. */
   url?: () => string;
   intervalMs?: number;
@@ -46,6 +50,8 @@ export function waitForCallSurface(
   options: CallSurfaceWaitOptions = {},
 ): () => void {
   const root = options.root ?? document;
+  const showsCall = options.isCallSurface ?? isCallSurface;
+  const isCallUrl = options.isCallUrl ?? isMeetCallUrl;
   const url = options.url ?? (() => location.href);
   const now = options.now ?? Date.now;
   const fallbackMs = options.fallbackMs ?? CALL_SURFACE_FALLBACK_MS;
@@ -63,8 +69,8 @@ export function waitForCallSurface(
 
   const check = () => {
     if (done) return;
-    if (isCallSurface(root)) return finish('marker');
-    if (!isMeetCallUrl(url())) meetingSince = null;
+    if (showsCall(root)) return finish('marker');
+    if (!isCallUrl(url())) meetingSince = null;
     else if (meetingSince === null) meetingSince = now();
     else if (now() - meetingSince >= fallbackMs) finish('fallback');
   };

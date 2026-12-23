@@ -13,7 +13,7 @@ import {
   type AnswerTransport,
 } from '@/src/engine';
 import type { PipelineTrace } from '@/src/meet/debug-trace';
-import { buildAnswerPrompt } from '@/src/prompts';
+import { buildAnswerPrompt, buildScreenPrompt } from '@/src/prompts';
 
 /** One gated run of the caption pipeline: observer, assembler, detector and orchestrator. */
 export interface PipelineSession {
@@ -32,10 +32,13 @@ export interface PipelineSessionDeps {
   onCaptions(status: CaptionsStatus): void;
 }
 
+let nextSessionId = 1;
+
 export function startPipelineSession(deps: PipelineSessionDeps): PipelineSession {
   const { adapter, tracer } = deps;
   const trace = tracer.log;
-  const assembler = createUtteranceAssembler();
+  // The background knows a caption by its id alone, for all tabs and calls together.
+  const assembler = createUtteranceAssembler({ idPrefix: `utt-${crypto.randomUUID()}` });
   // The local user's name goes to the detector and the prompt only, never to traces.
   const localUserName = () => adapter.localUserName();
   const detector = createQuestionDetector({
@@ -57,6 +60,8 @@ export function startPipelineSession(deps: PipelineSessionDeps): PipelineSession
       },
     },
     buildPrompt: buildAnswerPrompt,
+    buildScreenPrompt,
+    idPrefix: `s${nextSessionId++}-ans`,
     transport: deps.transport,
     getSettings: deps.getSettings,
     getTranscript: (windowMs) => assembler.transcript(windowMs),
@@ -96,7 +101,10 @@ export function startPipelineSession(deps: PipelineSessionDeps): PipelineSession
 export function traceTransport(transport: AnswerTransport, tracer: PipelineTrace): AnswerTransport {
   if (!tracer.enabled) return transport;
   return async function* (request, signal) {
-    tracer.log('generate start', { model: request.model, messages: request.messages.length });
+    // Only counts: the trace never carries prompt text or image data.
+    tracer.log('generate start', {
+      model: request.model, messages: request.messages.length, ...(request.images ? { images: request.images.length } : {}),
+    });
     for await (const chunk of transport(request, signal)) {
       if (chunk.type !== 'text') tracer.log('generate chunk', chunk);
       yield chunk;

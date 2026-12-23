@@ -1,8 +1,8 @@
 {
   "name": "studios",
-  "description": "AI assistant for Google Meet that answers questions from live captions using your own AI",
+  "description": "AI assistant for Google Meet and Zoom that answers questions from live captions using your own AI",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "packageManager": "pnpm@10.34.9",
@@ -15,11 +15,17 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
+    "fflate": "0.8.4",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tesseract.js": "7.0.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/rus": "1.0.0",
+    "@tesseract.js-data/ukr": "1.0.0",
     "@types/react": "^19.3.2",
     "@types/react-dom": "^19.3.0",
     "@wxt-dev/module-react": "^1.2.2",

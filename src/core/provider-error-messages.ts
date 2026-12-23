@@ -24,4 +24,8 @@ export const PROVIDER_ERROR_MESSAGES = {
   'worker-restarted': 'Connection to the extension was lost. Try the answer again.',
   'api-key-required': 'API key is required.',
   'consent-required': 'Studios needs your consent before it sends captions to this AI service.',
+  'context-overflow': 'The request exceeded the model context length.',
+  'vision-unsupported': 'The selected model does not accept images. Pick a model with image support.',
+  'screen-no-text': 'No text could be read on the screen, and the selected model does not accept images.',
+  'image-rejected': 'Could not send the screenshot. Try again.',
 } satisfies Record<ProviderErrorReason, string>;

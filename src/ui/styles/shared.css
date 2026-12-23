@@ -115,6 +115,76 @@
   transform: translateY(0) scale(0.98);
 }
 
+.sf-btn-secondary {
+  background-color: var(--sf-bg-subtle);
+  border: 1px solid var(--sf-border);
+  color: var(--sf-text-strong);
+  transition:
+    transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    opacity 160ms ease;
+}
+
+.sf-btn-secondary:hover:not(:disabled) {
+  background-color: var(--sf-accent-soft);
+  border-color: var(--sf-border-hover);
+  color: var(--sf-btn-accent-fg);
+  transform: translateY(-0.5px);
+}
+
+.sf-btn-secondary:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.sf-btn-secondary:focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: 1px;
+}
+
+.sf-btn-secondary[data-sf-active="true"] {
+  background-color: var(--sf-accent-soft);
+  border-color: var(--sf-accent);
+  color: var(--sf-accent);
+}
+
+.sf-btn-secondary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Segmented control pill and disabled appearance (shared by pages and overlay) */
+.sf-segment-pill {
+  background-image: var(--sf-btn-gradient);
+  background-color: var(--sf-btn-bg);
+  box-shadow: var(--sf-pill-shadow);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+.sf-segment-pill-instant {
+  transition: none !important;
+}
+
+.sf-segmented[data-sf-disabled="true"] {
+  opacity: 0.62;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
+.sf-segmented[data-sf-disabled="true"] .sf-segment-pill {
+  background-image: none;
+  background-color: var(--sf-border);
+  box-shadow: none;
+}
+
+.sf-segmented[data-sf-disabled="true"] [role="radio"] {
+  cursor: not-allowed;
+}
+
 .sf-btn-tactile {
   transition:
     transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
@@ -788,6 +858,7 @@ svg .sf-paw-dot {
   .sf-btn-tactile,
   .sf-btn-primary,
   .sf-btn-accent,
+  .sf-btn-secondary,
   .sf-chatgpt-btn,
   .sf-stepper-btn,
   .sf-range::-webkit-slider-thumb,
@@ -798,6 +869,7 @@ svg .sf-paw-dot {
   }
 
   .sf-collapsible,
+  .sf-segment-pill,
   .sf-range::-webkit-slider-runnable-track {
     transition-duration: 0.01ms !important;
   }
@@ -833,6 +905,7 @@ svg .sf-paw-dot {
   .sf-btn-tactile,
   .sf-btn-primary,
   .sf-btn-accent,
+  .sf-btn-secondary,
   .sf-chatgpt-btn,
   .sf-stepper-btn,
   .sf-range::-webkit-slider-thumb,
@@ -843,6 +916,7 @@ svg .sf-paw-dot {
   }
 
   .sf-collapsible,
+  .sf-segment-pill,
   .sf-range::-webkit-slider-runnable-track {
     transition-duration: 0.01ms !important;
   }

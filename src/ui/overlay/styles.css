@@ -3,6 +3,7 @@
 @source "./OverlayApp.tsx";
 @source "./markdown.tsx";
 @source "./math.tsx";
+@source "../components/AnswerModeControl.tsx";
 @source "../components/CatMascot.tsx";
 @source "../components/ChatGptLimitsButton.tsx";
 @source "../components/DisplayControls.tsx";

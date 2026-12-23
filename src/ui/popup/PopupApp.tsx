@@ -1,7 +1,7 @@
 import { browser, storage, type WxtStorageItem } from '#imports';
-import { settingsGate } from '@/src/core/consent';
-import type { AssistantStatus, CaptionsStatus, Settings } from '@/src/core/contracts';
-import { isMeetUrl, type StatusQueryMessage } from '@/src/core/runtime-messages';
+import { connectionIdentity, settingsGate } from '@/src/core/consent';
+import type { AssistantStatus, CaptionsStatus, MeetingPlatform, Settings } from '@/src/core/contracts';
+import { platformOfUrl, type StatusQueryMessage } from '@/src/core/runtime-messages';
 import type { PopupView } from '@/src/providers/auth-controller';
 import type { ChatGptUsageSnapshot } from '@/src/providers/chatgpt-usage';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -11,7 +11,10 @@ import { ConsentCard } from '@/src/ui/components/ConsentCard';
 import { SaveStatusToast } from '@/src/ui/components/SaveStatusToast';
 import { StatusDecorativeFooter } from '@/src/ui/components/StatusDecorativeFooter';
 import { TopicChip } from '@/src/ui/components/TopicChip';
-import { CheckIcon, ExternalLinkIcon, SettingsIcon, SparkIcon } from '@/src/ui/components/icons';
+import { CheckIcon, ExternalLinkIcon, FileTextIcon, SettingsIcon, SparkIcon } from '@/src/ui/components/icons';
+import type { ContextActivationRecord, ContextSetRecord } from '@/src/docs/types';
+import { getDocsStrings } from '@/src/ui/i18n/docs';
+import { defaultDocsUiBridge, formatConfirmMessage, type DocsUiBridge } from '@/src/ui/settings/docs-bridge';
 import {
   Collapsible,
   FIELD_STYLE,
@@ -47,8 +50,16 @@ const loadSettingsView = () =>
   import('@/src/ui/settings/SettingsView').then((mod) => ({ default: mod.SettingsView }));
 const LazySettingsView = lazy(loadSettingsView);
 
+// Reveal both choices once when the disclosure appears, without stealing focus on later status polls.
+function revealContextConfirmation(card: HTMLDivElement | null) {
+  card?.scrollIntoView({ block: 'nearest' });
+}
+
 export interface PopupTabStatus {
+  /** The active tab is a Meet or Zoom web client page (see `platform`). */
   onMeet: boolean;
+  /** The site of that page. Omitted: Google Meet. */
+  platform?: MeetingPlatform;
   captions: CaptionsStatus;
   tabId?: number;
 }
@@ -89,6 +100,9 @@ export function loadStoredPopupView(): Promise<PopupView> {
 
 export const CHROME_SHORTCUTS_URL = 'chrome://extensions/shortcuts';
 export const GOOGLE_MEET_URL = 'https://meet.google.com';
+export const ZOOM_WEB_CLIENT_URL = 'https://app.zoom.us/wc';
+/** Where "Open Google Meet" / "Open Zoom" leads. */
+export const MEETING_HOME_URLS: Record<MeetingPlatform, string> = { meet: GOOGLE_MEET_URL, zoom: ZOOM_WEB_CLIENT_URL };
 const TAB_STATUS_POLL_MS = 1500;
 const LIMIT_TICK_MS = 30_000;
 
@@ -126,11 +140,13 @@ async function openOnboardingPage(): Promise<void> {
 const defaultPopupEnv: PopupEnvAdapter = {
   async getTabStatus() {
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id === undefined || !isMeetUrl(tab.url)) return { onMeet: false, captions: 'unknown' };
+    const platform = platformOfUrl(tab?.url);
+    if (tab?.id === undefined || !platform) return { onMeet: false, captions: 'unknown' };
     const query: StatusQueryMessage = { type: 'suflyor/status' };
-    // No content script answers on a Meet tab opened before the extension was installed or updated.
+    // No content script answers on a tab opened before the extension was installed or updated (or
+    // before Zoom access was granted). In the Zoom web client only the frame with the call answers.
     const status = (await browser.tabs.sendMessage(tab.id, query).catch(() => null)) as AssistantStatus | null;
-    return { onMeet: true, captions: status?.captions ?? 'unknown', tabId: tab.id };
+    return { onMeet: true, platform, captions: status?.captions ?? 'unknown', tabId: tab.id };
   },
   getToggleOverlayShortcut: queryToggleOverlayShortcut,
   openShortcutsPage: openChromeShortcutsPage,
@@ -142,6 +158,7 @@ export interface PopupAppProps {
   connectionStore?: ConnectionStoreAdapter;
   usageStore?: UsageStoreAdapter;
   providerAdapter?: ProviderUiAdapter;
+  docsBridge?: DocsUiBridge;
   viewStore?: PopupViewStoreAdapter;
   env?: PopupEnvAdapter;
   initialView?: PopupView;
@@ -152,6 +169,7 @@ export function PopupApp({
   connectionStore = defaultConnectionStore,
   usageStore = defaultUsageStore,
   providerAdapter,
+  docsBridge = defaultDocsUiBridge,
   viewStore = defaultPopupViewStore,
   env = defaultPopupEnv,
   initialView = 'status',
@@ -169,6 +187,12 @@ export function PopupApp({
   const [editingTopic, setEditingTopic] = useState(false);
   const [savingTopic, setSavingTopic] = useState(false);
   const [consentBusy, setConsentBusy] = useState(false);
+  const [openContextInSettings, setOpenContextInSettings] = useState(false);
+  const [docSets, setDocSets] = useState<ContextSetRecord[]>([]);
+  const [docActivation, setDocActivation] = useState<ContextActivationRecord | null>(null);
+  const [pendingDocConfirmSetId, setPendingDocConfirmSetId] = useState<string | null>(null);
+  const [docBusy, setDocBusy] = useState(false);
+  const docActivationSeqRef = useRef(0);
   const [topicJustSaved, setTopicJustSaved] = useState(false);
   const [topicToastFading, setTopicToastFading] = useState(false);
   const topicInputRef = useRef<HTMLInputElement>(null);
@@ -263,7 +287,8 @@ export function PopupApp({
         .then((next) => {
           if (!active) return;
           setTabStatus((prev) =>
-            prev.onMeet === next.onMeet && prev.captions === next.captions && prev.tabId === next.tabId
+            prev.onMeet === next.onMeet && prev.platform === next.platform && prev.captions === next.captions &&
+            prev.tabId === next.tabId
               ? prev
               : next,
           );
@@ -395,16 +420,103 @@ export function PopupApp({
     }, 2000);
   };
 
-  const switchView = (next: PopupView) => {
+  // Refresh local context document sets and session activation when Status is shown.
+  useEffect(() => {
+    if (view !== 'status') return;
+    let active = true;
+    // Subscribe BEFORE fetching so a live watch event can never be clobbered by a slow initial read.
+    const unwatch = docsBridge.watchActivation?.((next) => {
+      if (!active) return;
+      docActivationSeqRef.current += 1;
+      setDocActivation(next);
+    });
+    const loadDocs = () => {
+      const reqSeq = docActivationSeqRef.current;
+      void docsBridge.listSets().then((loadedSets) => {
+        if (active) setDocSets(loadedSets);
+      });
+      void docsBridge.getActivation().then((act) => {
+        if (active && docActivationSeqRef.current === reqSeq) {
+          setDocActivation(act.activation);
+        }
+      });
+    };
+    loadDocs();
+    window.addEventListener('focus', loadDocs);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', loadDocs);
+      unwatch?.();
+    };
+  }, [docsBridge, view, settings.provider?.id, settings.provider?.savedAt]);
+
+  const switchView = (next: PopupView, expandContext = false) => {
     if (next !== view) {
       lastHeightRef.current = stageRef.current?.getBoundingClientRect().height ?? null;
       setSlideDirection(next === 'settings' ? 'right' : 'left');
     }
+    setOpenContextInSettings(next === 'settings' && expandContext);
     setView(next);
     setTopicDraft(null);
     setEditingTopic(false);
     clearSavedNotice();
     void viewStore.set(next);
+  };
+
+  const handleStatusContextSelect = async (nextSetId: string) => {
+    if (docBusy) return;
+    setDocBusy(true);
+    setPendingDocConfirmSetId(null);
+    try {
+      if (!nextSetId) {
+        await docsBridge.deactivateSet();
+        docActivationSeqRef.current += 1;
+        setDocActivation(null);
+        return;
+      }
+      const res = await docsBridge.activateSet(nextSetId);
+      if (res.ok) {
+        docActivationSeqRef.current += 1;
+        setDocActivation(res.record);
+      } else if (res.reason === 'needs-confirm') {
+        setPendingDocConfirmSetId(nextSetId);
+      }
+    } finally {
+      setDocBusy(false);
+    }
+  };
+
+  const handleStatusContextConfirm = async (setId: string) => {
+    if (docBusy || !settings.provider) return;
+    setDocBusy(true);
+    try {
+      const res = await docsBridge.activateSet(setId, connectionIdentity(settings.provider));
+      if (res.ok) {
+        docActivationSeqRef.current += 1;
+        setDocActivation(res.record);
+        setPendingDocConfirmSetId(null);
+      } else if (res.reason === 'needs-confirm') {
+        setPendingDocConfirmSetId(setId);
+      }
+    } finally {
+      setDocBusy(false);
+    }
+  };
+
+  const handleStatusContextPauseToggle = async () => {
+    if (!docActivation || docBusy) return;
+    if (docActivation.needsConfirm) {
+      setPendingDocConfirmSetId(docActivation.setId);
+      return;
+    }
+    setDocBusy(true);
+    try {
+      const updated = await docsBridge.setEnabled(!docActivation.enabled);
+      docActivationSeqRef.current += 1;
+      setDocActivation(updated);
+    } finally {
+      setDocBusy(false);
+    }
   };
 
   const savedTopic = settings.meetingTopic.trim();
@@ -452,7 +564,10 @@ export function PopupApp({
     }
   };
 
-  const strings = getStrings(previewLanguage ?? settings.language);
+  const strings = getStrings(previewLanguage ?? settings.language, settings.platform);
+  const docsStrings = getDocsStrings(previewLanguage ?? settings.language);
+  // A tab of the other platform counts as no call tab: Studios stays idle there.
+  const onCallTab = tabStatus.onMeet && (tabStatus.platform ?? 'meet') === settings.platform;
   const captionsMeta = getCaptionsMeta(tabStatus.captions, strings);
   const isChatGpt = settings.provider?.id === 'chatgpt';
   const providerName = settings.provider ? getProviderDisplayName(settings.provider.id) : null;
@@ -463,7 +578,7 @@ export function PopupApp({
   const todayTokens = usage.today.inputTokens + usage.today.outputTokens;
   const todaySummary = formatUsageSummary(usage.today.answers, todayTokens, strings);
   const callTotals =
-    tabStatus.onMeet && tabStatus.tabId !== undefined ? usage.byTab[String(tabStatus.tabId)] : undefined;
+    onCallTab && tabStatus.tabId !== undefined ? usage.byTab[String(tabStatus.tabId)] : undefined;
   const callSummary =
     callTotals && callTotals.answers > 0
       ? formatUsageSummary(callTotals.answers, callTotals.inputTokens + callTotals.outputTokens, strings)
@@ -476,7 +591,7 @@ export function PopupApp({
   const showFinishSetup = settingsLoaded && !settings.onboardingDone;
   const showConnectProvider = settingsLoaded && !showFinishSetup && !hasProvider;
   const popupMascotMood: CatMood =
-    tabStatus.onMeet && tabStatus.captions === 'on' && activeGate === 'active' ? 'listening' : 'sleeping';
+    onCallTab && tabStatus.captions === 'on' && activeGate === 'active' ? 'listening' : 'sleeping';
 
   const handleAllowConsent = async () => {
     if (!settings.provider || consentBusy) return;
@@ -493,7 +608,7 @@ export function PopupApp({
     ? strings.mascot.popupNeedProvider
     : needsConsent
       ? strings.consent.mascotWaiting
-      : !tabStatus.onMeet
+      : !onCallTab
       ? strings.mascot.popupIdle
       : tabStatus.captions === 'off'
         ? strings.mascot.popupNeedCaptions
@@ -507,6 +622,7 @@ export function PopupApp({
       data-sf-popup-view={view}
       data-sf-motion={settings.animations ? undefined : 'off'}
       style={{ color: 'var(--sf-text)' }}
+      // Fixed pixel width (never vw): Chrome sizes toolbar action popups to content from a tiny initial viewport.
       className="sf-popup-backdrop flex max-h-[600px] w-[400px] flex-col font-sans"
     >
       <header
@@ -575,14 +691,14 @@ export function PopupApp({
                   <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--sf-text-muted)]">
                     <span
                       aria-hidden="true"
-                      style={{ backgroundColor: tabStatus.onMeet ? 'var(--sf-ok)' : 'var(--sf-text-faint)' }}
+                      style={{ backgroundColor: onCallTab ? 'var(--sf-ok)' : 'var(--sf-text-faint)' }}
                       className="h-1.5 w-1.5 shrink-0 rounded-full"
                     />
-                    {tabStatus.onMeet ? (
+                    {onCallTab ? (
                       <span className="truncate">{strings.popup.onMeet}</span>
                     ) : (
                       <a
-                        href={GOOGLE_MEET_URL}
+                        href={MEETING_HOME_URLS[settings.platform]}
                         target="_blank"
                         rel="noopener noreferrer"
                         data-sf-open-meet="true"
@@ -600,7 +716,7 @@ export function PopupApp({
                 style={{ borderColor: 'var(--sf-border-subtle)' }}
                 className="flex flex-col gap-1.5 border-t pt-2"
               >
-                {tabStatus.onMeet && (
+                {onCallTab && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[var(--sf-text-muted)]">{strings.popup.captionsLabel}</span>
                     <StatusIndicator label={captionsMeta.label} tone={captionsMeta.tone} />
@@ -820,6 +936,164 @@ export function PopupApp({
                 </div>
               )}
             </div>
+
+            {/* Context documents quick switcher */}
+            <div data-sf-status-context="true" className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-[var(--sf-text-strong)]">
+                    <FileTextIcon size={12} className="shrink-0 text-[var(--sf-text-muted)]" />
+                    <span className="truncate">{docsStrings.sectionTitle}</span>
+                  </span>
+                  {docSets.length > 0 && (() => {
+                    const needsConfirm = Boolean(pendingDocConfirmSetId || docActivation?.needsConfirm);
+                    const isActive = Boolean(docActivation && !needsConfirm && docActivation.enabled);
+                    const isPaused = Boolean(docActivation && !needsConfirm && !docActivation.enabled);
+                    const state = needsConfirm
+                      ? 'needs-confirm'
+                      : isActive
+                        ? 'active'
+                        : isPaused
+                          ? 'paused'
+                          : 'off';
+                    const dotColor = needsConfirm || isPaused
+                      ? 'var(--sf-warn)'
+                      : isActive
+                        ? 'var(--sf-ok)'
+                        : 'var(--sf-text-faint)';
+                    const label = needsConfirm
+                      ? docsStrings.statusNeedsConfirm
+                      : isActive
+                        ? docsStrings.statusActive
+                        : isPaused
+                          ? docsStrings.statusPaused
+                          : docsStrings.offOption;
+                    return (
+                      <span
+                        data-sf-status-context-state={state}
+                        style={{
+                          backgroundColor: 'var(--sf-bg-subtle)',
+                          borderColor: needsConfirm ? 'var(--sf-warn)' : 'var(--sf-border-subtle)',
+                          color: needsConfirm
+                            ? 'var(--sf-warn)'
+                            : isActive
+                              ? 'var(--sf-text-strong)'
+                              : 'var(--sf-text-muted)',
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10.5px] font-medium"
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{ backgroundColor: dotColor }}
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        />
+                        <span>{label}</span>
+                      </span>
+                    );
+                  })()}
+                </div>
+                <button
+                  type="button"
+                  data-sf-status-context-manage="true"
+                  onClick={() => switchView('settings', true)}
+                  style={{ color: 'var(--sf-accent)' }}
+                  className="shrink-0 cursor-pointer text-[11.5px] font-medium underline-offset-2 hover:underline"
+                >
+                  {docSets.length > 0 ? docsStrings.manageButton : docsStrings.addButton}
+                </button>
+              </div>
+              {docSets.length === 0 ? (
+                <div
+                  style={{ backgroundColor: 'var(--sf-surface)', borderColor: 'var(--sf-border-subtle)' }}
+                  className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-[12px] text-[var(--sf-text-muted)]"
+                >
+                  <span className="truncate">{docsStrings.noneLabel}</span>
+                  <span className="shrink-0 text-[11px] text-[var(--sf-text-faint)]">{docsStrings.policyNote}</span>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label={docsStrings.sectionTitle}
+                      data-sf-status-context-select="true"
+                      disabled={docBusy || activeGate !== 'active'}
+                      value={pendingDocConfirmSetId ?? docActivation?.setId ?? ''}
+                      onChange={(e) => void handleStatusContextSelect(e.target.value)}
+                      style={FIELD_STYLE}
+                      className="sf-field-focus h-8 min-w-0 flex-1 rounded-lg border px-2 text-[12px] font-medium text-[var(--sf-text-strong)] focus:outline-none disabled:opacity-60"
+                    >
+                      <option value="">{docsStrings.offOption}</option>
+                      {docSets.map((set) => (
+                        <option key={set.id} value={set.id}>
+                          {set.name}
+                        </option>
+                      ))}
+                    </select>
+                    {docActivation && !docActivation.needsConfirm && !pendingDocConfirmSetId && (
+                      <button
+                        type="button"
+                        data-sf-status-context-pause="true"
+                        disabled={docBusy}
+                        onClick={() => void handleStatusContextPauseToggle()}
+                        style={{
+                          backgroundColor: docActivation.enabled ? 'var(--sf-bg-subtle)' : 'var(--sf-surface)',
+                          borderColor: docActivation.enabled ? 'var(--sf-border)' : 'var(--sf-accent)',
+                          color: 'var(--sf-text-strong)',
+                        }}
+                        className="h-8 shrink-0 cursor-pointer rounded-lg border px-2.5 text-[11.5px] font-medium"
+                      >
+                        {docActivation.enabled ? docsStrings.pauseButton : docsStrings.resumeButton}
+                      </button>
+                    )}
+                  </div>
+                  {(pendingDocConfirmSetId || docActivation?.needsConfirm) && settings.provider && activeGate === 'active' && (
+                    <div
+                      ref={revealContextConfirmation}
+                      data-sf-status-context-confirm="true"
+                      style={{
+                        backgroundColor: 'var(--sf-surface)',
+                        borderColor: docActivation?.needsConfirm ? 'var(--sf-warn)' : 'var(--sf-accent)',
+                      }}
+                      className="flex flex-col gap-2 rounded-lg border p-2.5 text-[11.5px]"
+                    >
+                      {docActivation?.needsConfirm && (
+                        <p className="font-medium leading-snug" style={{ color: 'var(--sf-warn)' }}>
+                          {docsStrings.pausedSwitchedHint}
+                        </p>
+                      )}
+                      <p className="leading-snug text-[var(--sf-text-strong)]">
+                        {formatConfirmMessage(settings.provider, docsStrings)}
+                      </p>
+                      <div className="flex justify-end gap-1.5">
+                        <button
+                          type="button"
+                          data-sf-status-context-confirm-cancel="true"
+                          onClick={() => {
+                            setPendingDocConfirmSetId(null);
+                            if (docActivation?.needsConfirm) void handleStatusContextSelect('');
+                          }}
+                          style={{ backgroundColor: 'var(--sf-bg-subtle)', borderColor: 'var(--sf-border)' }}
+                          className="h-7 cursor-pointer rounded-md border px-2 text-[11px] text-[var(--sf-text-muted)]"
+                        >
+                          {docsStrings.keepOffButton}
+                        </button>
+                        <button
+                          type="button"
+                          data-sf-status-context-confirm-accept="true"
+                          disabled={docBusy}
+                          onClick={() =>
+                            void handleStatusContextConfirm(pendingDocConfirmSetId ?? docActivation!.setId)
+                          }
+                          className="sf-btn-primary h-7 cursor-pointer rounded-md px-2.5 text-[11px] font-medium"
+                        >
+                          {docActivation?.needsConfirm ? docsStrings.confirmResumeButton : docsStrings.confirmButton}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
               <StatusDecorativeFooter awake={popupMascotMood === 'listening'} />
@@ -854,6 +1128,8 @@ export function PopupApp({
                 connectionStore={connectionStore}
                 usageStore={usageStore}
                 providerAdapter={providerAdapter}
+                docsBridge={docsBridge}
+                initialContextOpen={openContextInSettings}
                 onLanguageChange={(language) => setPreviewLanguage(language)}
                 onAnimationsChange={(animations) => setSettings((prev) => ({ ...prev, animations }))}
               />

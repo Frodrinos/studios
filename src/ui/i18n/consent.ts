@@ -1,8 +1,15 @@
+import type { AnswerLanguage } from '@/src/core/contracts';
+
 /** Base URL for the English privacy policy and its translations on GitHub Pages. */
 export const PRIVACY_POLICY_URL = 'https://frodrinos.github.io/studios/privacy/';
 
-function consentPolicyUrl(language: 'ru' | 'uk'): string {
-  return `${PRIVACY_POLICY_URL}${language}/#what-happens-when-you-agree`;
+/** The privacy policy in the interface language. */
+export function privacyPolicyUrl(language: AnswerLanguage): string {
+  return `${PRIVACY_POLICY_URL}${language === 'en' ? '' : `${language}/`}`;
+}
+
+function consentPolicyUrl(language: AnswerLanguage): string {
+  return `${privacyPolicyUrl(language)}#what-happens-when-you-agree`;
 }
 
 export interface ConsentSurfaceStrings {
@@ -25,6 +32,22 @@ export interface ConsentSurfaceStrings {
     mascotWaiting: string;
   };
 }
+
+export const CONSENT_EN: ConsentSurfaceStrings = {
+  consent: {
+    sentTo: (service, host) => (host ? `Captions will be sent to ${service} (${host})` : `Captions will be sent to ${service}`),
+    staysOnDevice: (service) => `Captions stay on this device (${service})`,
+    staysOnComputer: (service) => `Captions stay on your computer (${service})`,
+    policyLink: 'Privacy policy',
+    policyUrl: consentPolicyUrl('en'),
+    agree: 'Agree',
+    allow: 'Allow',
+    withdraw: 'Withdraw consent',
+    missingBadge: 'Permission needed',
+    outdatedBadge: 'Renew permission',
+    mascotWaiting: 'Tisha is waiting for your permission',
+  },
+};
 
 export const CONSENT_RU: ConsentSurfaceStrings = {
   consent: {

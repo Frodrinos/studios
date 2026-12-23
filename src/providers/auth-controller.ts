@@ -15,7 +15,9 @@ import {
   type ChatGptSignInOptions,
 } from './chatgpt-auth';
 import { CHATGPT_PRESET, createProvider } from './index';
+import { initialModel } from './model-catalog';
 import { OpenRouterSignInError, signInWithOpenRouter } from './openrouter-auth';
+import { OPENROUTER_PRESET } from './openrouter-preset';
 
 export type AuthProviderKind = 'chatgpt' | 'openrouter';
 
@@ -37,7 +39,6 @@ export type BackgroundAuthState =
 
 export type PopupView = 'status' | 'settings';
 
-const DEFAULT_OPENROUTER_MODEL = 'anthropic/claude-sonnet-4';
 const IDLE_AUTH_STATE: BackgroundAuthState = { status: 'idle' };
 const CHATGPT_FLOW_KEY = 'chatgptSignIn';
 const CHATGPT_EXCHANGE_TIMEOUT_MS = 25_000;
@@ -228,6 +229,13 @@ export function createBackgroundAuthController() {
       const flow = await getChatGptFlow();
       if (status.status !== 'pending' || status.provider !== 'chatgpt') {
         if (flow) await clearFlow(flow);
+        // The OpenRouter window reports only to the worker that opened it. If that worker is gone, nothing
+        // ends the sign-in, and the connection form would stay locked.
+        if (status.status === 'pending' && !openRouter) {
+          await authStatusItem().setValue({
+            status: 'error', provider: status.provider, code: 'failed', updatedAt: Date.now(),
+          });
+        }
         return;
       }
       if (!flow || flow.startedAt !== status.startedAt || isExpired(flow.startedAt)) {
@@ -304,8 +312,21 @@ export function createBackgroundAuthController() {
     try {
       const { apiKey } = await signInWithOpenRouter();
       const saved = (await getSettings()).connections.openrouter;
-      const model = saved?.model.trim() ? saved.model : DEFAULT_OPENROUTER_MODEL;
-      await saveConnection({ ...saved, id: 'openrouter', apiKey, model }, { activate: true });
+      const savedModel = saved?.model.trim() ? saved.model : undefined;
+      const next: ProviderConfig = {
+        ...saved, id: 'openrouter', apiKey, model: savedModel ?? OPENROUTER_PRESET.defaultModel,
+      };
+      try {
+        const models = await createProvider(next).listModels(AbortSignal.timeout(15_000));
+        if (models.length > 0) {
+          next.cachedModels = { models, fetchedAt: Date.now() };
+          // A saved model stays unless OpenRouter no longer offers it.
+          if (!models.some(({ id }) => id === savedModel?.trim())) next.model = initialModel(OPENROUTER_PRESET, models);
+        }
+      } catch {
+        console.warn('[Studios] Could not load the OpenRouter model catalog after sign-in');
+      }
+      await saveConnection(next, { activate: true });
       await authStatusItem().setValue({
         status: 'succeeded',
         provider: 'openrouter',

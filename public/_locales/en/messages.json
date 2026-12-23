@@ -1,7 +1,9 @@
 {
-  "extensionName": { "message": "Studios" },
-  "extensionDescription": { "message": "Private AI assistant for Google Meet™: suggests answers from live captions in Russian and Ukrainian with your own AI." },
-  "actionTitle": { "message": "Studios — AI assistant for Google Meet" },
+  "extensionName": { "message": "Studios — Free Open-Source AI Assistant" },
+  "extensionDescription": { "message": "Get AI answers from Google Meet™ and Zoom captions or your screen. Use your documents for context and check practice questions." },
+  "actionTitle": { "message": "Studios — AI assistant for Google Meet and Zoom" },
   "toggleOverlayCommand": { "message": "Show or hide the answer overlay" },
-  "answerLatestCommand": { "message": "Answer the latest phrase now" }
+  "answerLatestCommand": { "message": "Answer the latest phrase now" },
+  "screenQuestionCommand": { "message": "Ask about the shared screen (sends a screenshot of the tab to your AI)" },
+  "answerTestCommand": { "message": "Answer a test question on this tab (sends a screenshot of the tab to your AI)" }
 }

@@ -1,8 +1,6 @@
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { ExternalLinkIcon } from './icons';
 
-// Keep in sync with CHATGPT_MANAGE_USAGE_URL in src/providers/chatgpt-auth.ts
-// without pulling the ChatGPT OAuth runtime module into popup/overlay bundles.
 export const CHATGPT_MANAGE_USAGE_URL = 'https://chatgpt.com/settings/usage';
 
 export interface ChatGptLimitsButtonProps {

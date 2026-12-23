@@ -1,10 +1,10 @@
 import {
-  SKIP_MARKER, type AnswerEvent, type AnswerOrchestrator, type BuildAnswerPrompt, type GenerateRequest,
-  type ProviderError, type ProviderErrorCode, type PublicSettings, type QuestionCandidate,
-  type QuestionDetector, type StreamChunk, type TokenUsage, type Utterance,
+  SKIP_MARKER, type AnswerEvent, type AnswerOrchestrator, type BuildAnswerPrompt, type BuildScreenPrompt,
+  type GenerateRequest, type ProviderError, type ProviderErrorCode, type PublicSettings, type QuestionCandidate,
+  type QuestionDetector, type ScreenCapture, type StreamChunk, type TokenUsage, type Utterance,
 } from '@/src/core/contracts';
 import { PROVIDER_ERROR_MESSAGES } from '@/src/core/provider-error-messages';
-import { ANSWER_MAX_TOKENS, detectAnswerLanguage } from '@/src/prompts';
+import { ANSWER_MAX_TOKENS, detectAnswerLanguage, screenAnswerLanguage } from '@/src/prompts';
 import { isDraftRevision, sentenceKey, splitCaption, type CaptionSentence } from './caption-sentences';
 import { systemClock, type EngineClock } from './clock';
 import { wantsCompactPrompt } from './compact';
@@ -20,6 +20,8 @@ const DEFAULT_SELF_ANSWER_WINDOW_MS = 4500;
 export interface AnswerOrchestratorDeps {
   detector: QuestionDetector;
   buildPrompt: BuildAnswerPrompt;
+  /** Builds the screen question prompt. Without it `answerScreen` does nothing. */
+  buildScreenPrompt?: BuildScreenPrompt;
   transport: AnswerTransport;
   getSettings: () => PublicSettings;
   /** Recent utterances, oldest first (`UtteranceAssembler.transcript`). */
@@ -32,6 +34,8 @@ export interface AnswerOrchestratorDeps {
   runOnMs?: number;
   /** How long an early answer can be withdrawn after it starts. Default 4500 ms. */
   selfAnswerWindowMs?: number;
+  /** Prefix for generated answer IDs so multiple sessions in one tab never collide. Default 'ans'. */
+  idPrefix?: string;
   clock?: EngineClock;
 }
 
@@ -62,6 +66,8 @@ interface AnswerRun {
   candidate: QuestionCandidate;
   createdAt: number;
   selfAnswer?: EarlyQuestion;
+  /** A screen question: the overlay marks its answer. */
+  screen?: boolean;
 }
 
 /** What `retry(answerId)` needs to ask the same question again. */
@@ -133,6 +139,7 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
   let pendingRun: AnswerRun | null = null;
   /** An early answer that finished within its self-answer window: it can still be withdrawn. */
   let finishedRun: AnswerRun | null = null;
+  const idPrefix = deps.idPrefix ?? 'ans';
   let nextId = 1;
   let disposed = false;
 
@@ -180,7 +187,10 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
     if (run.settled || disposed) return;
     run.shown = true;
     activeRun = run;
-    emit({ type: 'start', answerId: run.id, question: { ...run.candidate }, at: run.createdAt });
+    emit({
+      type: 'start', answerId: run.id, question: { ...run.candidate }, at: run.createdAt,
+      ...(run.screen ? { screen: true } : {}),
+    });
   };
 
   const dropPending = () => {
@@ -259,11 +269,15 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
     let buffer = '';
     let decided = false;
     let chunkModel: string | undefined;
-    let chunkFallback: boolean | undefined;
+    let chunkFallback: boolean | 'window' | undefined;
+    let chunkContextSourceCount: number | undefined;
 
     const modelFields = () => ({
       ...(chunkModel !== undefined ? { model: chunkModel } : {}),
       ...(chunkFallback !== undefined ? { fallback: chunkFallback } : {}),
+      ...(chunkContextSourceCount && chunkContextSourceCount > 0
+        ? { contextSourceCount: chunkContextSourceCount }
+        : {}),
     });
 
     const skip = () => endRun(run, { type: 'skipped', answerId: run.id }, true);
@@ -308,9 +322,12 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
     try {
       for await (const chunk of deps.transport(request, run.controller.signal)) {
         if (run.settled || disposed) return;
-        if (chunk.type === 'text') {
+        if (chunk.type !== 'error') {
           if (chunk.model !== undefined) chunkModel = chunk.model;
           if (chunk.fallback !== undefined) chunkFallback = chunk.fallback;
+          if (chunk.contextSourceCount !== undefined) chunkContextSourceCount = chunk.contextSourceCount;
+        }
+        if (chunk.type === 'text') {
           if (!chunk.text) continue;
           if (decided) {
             deliver(chunk.text);
@@ -321,8 +338,6 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
           if (prefix === 'skip') return skip();
           if (prefix === 'text') flushBuffer();
         } else if (chunk.type === 'done') {
-          if (chunk.model !== undefined) chunkModel = chunk.model;
-          if (chunk.fallback !== undefined) chunkFallback = chunk.fallback;
           return finishWithDone(chunk.usage, chunk.firstTokenMs);
         } else if (chunk.type === 'error') {
           if (chunk.error.code === 'aborted' && run.controller.signal.aborted) return endRun(run, null, false);
@@ -340,7 +355,7 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
     if (!settings.provider) return;
     dropPending();
     const run: AnswerRun = {
-      id: `ans-${nextId++}`, controller: new AbortController(), settled: false, shown: false,
+      id: `${idPrefix}-${nextId++}`, controller: new AbortController(), settled: false, shown: false,
       candidate: { ...candidate }, createdAt: clock.now(), ...(options.selfAnswer ? { selfAnswer: options.selfAnswer } : {}),
     };
     sources.set(run.id, { candidate: { ...candidate }, transcript });
@@ -351,12 +366,22 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
     if (run.settled || disposed) return;
 
     const allowSelfTarget = options.manual || !settings.ignoreSelf;
+    const compact = wantsCompactPrompt(settings.provider);
+    const contextEnabled = settings.activeContext?.enabled === true;
+    const priorUtterances = contextEnabled
+      ? transcript
+          .filter((u) => u.id !== candidate.utteranceId && u.text.trim())
+          .slice(-2)
+          .map((u) => u.text.trim())
+          .join(' ')
+          .slice(0, 1500)
+      : '';
     const request: GenerateRequest = {
       messages: deps.buildPrompt({
         question: candidate, transcript, language: settings.language, answerLanguage: settings.answerLanguage,
         style: settings.style, meetingTopic: settings.meetingTopic,
         ...withLocalUserName(deps.getLocalUserName?.()),
-        ...(wantsCompactPrompt(settings.provider) ? { compact: true } : {}),
+        ...(compact ? { compact: true } : {}),
         ...(allowSelfTarget ? { allowSelfTarget: true } : {}),
       }),
       model: settings.provider.model,
@@ -365,6 +390,20 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
         ? detectAnswerLanguage(candidate, transcript, settings.language)
         : settings.answerLanguage,
       maxTokens: ANSWER_MAX_TOKENS[settings.style],
+      ...(contextEnabled
+        ? {
+            contextQuery: {
+              path: 'answer' as const,
+              ...(!options.manual ? { automatic: true } : {}),
+              utteranceId: candidate.utteranceId,
+              primary: candidate.question.slice(0, 1500),
+              ...(priorUtterances ? { secondary: priorUtterances } : {}),
+              ...(settings.meetingTopic.trim() ? { topic: settings.meetingTopic.trim().slice(0, 300) } : {}),
+              ...(compact ? { compact: true } : {}),
+              ...(allowSelfTarget ? { allowSelfTarget: true } : {}),
+            },
+          }
+        : {}),
     };
     void consumeStream(run, request);
   };
@@ -449,6 +488,58 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
     );
   };
 
+  const answerScreen = ({ image, text, destination }: ScreenCapture) => {
+    if (disposed || !deps.buildScreenPrompt || (!image && !text)) return;
+    const settings = deps.getSettings();
+    if (!settings.provider) return;
+    dropPending();
+    const transcript = getRecentTranscript(settings.contextWindowMs);
+    // The run has no caption target: the overlay shows a screen marker instead of a quoted phrase. It is
+    // not kept for retry, since that would keep the image; the overlay retries with a new screenshot.
+    const run: AnswerRun = {
+      id: `${idPrefix}-${nextId++}`, controller: new AbortController(), settled: false, shown: false,
+      candidate: { utteranceId: '', question: '', speaker: '', confidence: 1, speculative: false },
+      createdAt: clock.now(), screen: true,
+    };
+    show(run);
+    if (run.settled || disposed) return;
+    const compact = wantsCompactPrompt(settings.provider);
+    const input = {
+      transcript, language: settings.language, answerLanguage: settings.answerLanguage,
+      style: settings.style, meetingTopic: settings.meetingTopic,
+      ...withLocalUserName(deps.getLocalUserName?.()),
+      ...(compact ? { compact: true } : {}),
+      ...(text ? { screenText: text } : {}),
+      image: image !== undefined,
+    };
+    const contextEnabled = settings.activeContext?.enabled === true;
+    const latestCaption = transcript.findLast((u) => !u.isSelf && u.text.trim())?.text.trim()
+      ?? transcript.findLast((u) => u.text.trim())?.text.trim()
+      ?? '';
+    const screenPrimary = [text?.question?.trim(), latestCaption].filter(Boolean).join(' ').slice(0, 1500);
+    const screenOptions = text?.options.map((o) => o.text.trim()).filter(Boolean).join(' ').slice(0, 1500) ?? '';
+    void consumeStream(run, {
+      messages: deps.buildScreenPrompt(input),
+      model: settings.provider.model,
+      answerLanguage: screenAnswerLanguage(input).language,
+      maxTokens: ANSWER_MAX_TOKENS[settings.style],
+      ...(destination ? { expectedDestination: destination } : {}),
+      // With the text in the prompt, a model that turns out not to take images still answers from it.
+      ...(image ? { images: [image], ...(text ? { imageOptional: true } : {}) } : {}),
+      ...(contextEnabled && screenPrimary
+        ? {
+            contextQuery: {
+              path: 'screen' as const,
+              primary: screenPrimary,
+              ...(screenOptions ? { secondary: screenOptions } : {}),
+              ...(settings.meetingTopic.trim() ? { topic: settings.meetingTopic.trim().slice(0, 300) } : {}),
+              ...(compact ? { compact: true } : {}),
+            },
+          }
+        : {}),
+    });
+  };
+
   const clearSentenceCheck = () => {
     cancelSentenceCheck?.();
     cancelSentenceCheck = undefined;
@@ -512,6 +603,7 @@ export function createAnswerOrchestrator(deps: AnswerOrchestratorDeps): AnswerOr
       }
     },
     answerLatest,
+    answerScreen,
     retry(answerId: string) {
       if (disposed) return;
       const source = sources.get(answerId);

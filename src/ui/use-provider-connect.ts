@@ -4,10 +4,13 @@ import type { AuthProviderKind, BackgroundAuthState } from '@/src/providers/auth
 import { AUTH_TIMEOUT_MS, CHATGPT_SIGNIN_ORIGINS } from '@/src/providers/chatgpt-auth';
 import { CHROME_AI_MODEL } from '@/src/providers/chrome-ai';
 import { asProviderFailure, ProviderFailure } from '@/src/providers/errors';
+import { initialModel } from '@/src/providers/model-catalog';
 import { OPENAI_COMPATIBLE_PRESETS } from '@/src/providers/openai-compatible';
 import { API_KEY_REQUIRED, type UiStrings } from '@/src/ui/i18n';
 import {
   getProviderPreset,
+  OWN_SERVER_CHECK_TIMEOUT_MS,
+  PROVIDER_CHECK_TIMEOUT_MS,
   resolveProviderBaseUrl,
   type ProviderUiAdapter,
 } from '@/src/ui/provider-adapter';
@@ -121,6 +124,8 @@ export function useProviderConnect({
       }
 
       if (authState.status === 'error') {
+        // The stored error outlives the attempt: show it when the popup reopens, not on every later visit.
+        if (!fromWatch && Date.now() - authState.updatedAt >= AUTH_TIMEOUT_MS) return;
         if (authState.provider === 'chatgpt') {
           setChatGptSigningIn(false);
           setChatGptErrorCode(authState.code);
@@ -266,7 +271,9 @@ export function useProviderConnect({
 
       try {
         const provider = providerAdapter.createProvider(config);
-        const validation = await provider.validate();
+        const validation = await provider.validate(AbortSignal.timeout(
+          preset.needsBaseUrl ? OWN_SERVER_CHECK_TIMEOUT_MS : PROVIDER_CHECK_TIMEOUT_MS,
+        ));
         if (!validation.ok) {
           return { ok: false, reason: 'error', error: validation.error };
         }
@@ -275,18 +282,13 @@ export function useProviderConnect({
         let cachedModels: ProviderConfig['cachedModels'];
         let fetchedModels: ModelInfo[] = [];
         try {
-          const fetched = await provider.listModels();
+          const fetched = await provider.listModels(AbortSignal.timeout(PROVIDER_CHECK_TIMEOUT_MS));
           if (fetched.length > 0) {
             fetchedModels = fetched;
-            if (config.id === 'gemini') {
+            if (config.id === 'gemini' || config.id === 'openrouter') {
               cachedModels = { models: fetched, fetchedAt: Date.now() };
             }
-            const recommended = fetched.find((m) => m.recommended);
-            if (recommended) {
-              modelToSave = recommended.id;
-            } else if (!fetched.some((m) => m.id === modelToSave)) {
-              modelToSave = fetched[0]!.id;
-            }
+            modelToSave = fetched.find((m) => m.recommended)?.id ?? initialModel(preset, fetched);
           }
         } catch {
           // Without a model list, keep the preset's default model.

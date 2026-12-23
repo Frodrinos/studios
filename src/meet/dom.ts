@@ -32,7 +32,7 @@ export function normalizeText(value: string | null | undefined): string {
 }
 
 /** Text compared case-insensitively, in one Unicode form ("Tú" typed or composed). */
-function normalizeLabel(value: string | null | undefined): string {
+export function normalizeLabel(value: string | null | undefined): string {
   return normalizeText(value).normalize('NFC').toLowerCase();
 }
 
@@ -91,12 +91,12 @@ export function findCaptionRegion(root: ParentNode): Element | null {
 
 /** Caption blocks inside the region, in on-screen order. Blocks without a speaker yet are skipped. */
 export function readCaptionBlocks(region: Element): CaptionBlock[] {
-  const blocks: CaptionBlock[] = [];
+  const blocks = new Map<Element, CaptionBlock>();
   for (const avatar of region.querySelectorAll('img')) {
     const block = blockFromAvatar(avatar, region);
-    if (block && !blocks.some((b) => b.element === block.element)) blocks.push(block);
+    if (block && !blocks.has(block.element)) blocks.set(block.element, block);
   }
-  return blocks.length > 0 ? blocks : readFallbackBlocks(region);
+  return blocks.size > 0 ? [...blocks.values()] : readFallbackBlocks(region);
 }
 
 /**
@@ -134,7 +134,7 @@ function readFallbackBlocks(region: Element): CaptionBlock[] {
   return blocks;
 }
 
-const MAX_DISPLAY_NAME_LENGTH = 80;
+export const MAX_DISPLAY_NAME_LENGTH = 80;
 const ACCOUNT_SELECTOR = ACCOUNT_LABEL_PREFIXES.map((prefix) => `[aria-label^="${prefix}"]`).join(',');
 
 /**

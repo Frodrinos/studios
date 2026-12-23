@@ -3,7 +3,7 @@ import type { ProviderError, TokenUsage } from '@/src/core/contracts';
 
 interface ChatGptRequestPause {
   error: ProviderError;
-  until?: number;
+  until: number;
   backoff?: number;
 }
 

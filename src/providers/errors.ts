@@ -50,18 +50,29 @@ export function reconnectFailure(): ProviderFailure {
   });
 }
 
-function retryDelay(value: string | null): number | undefined {
-  return parseResetDelayMs(value);
-}
+// Values outside this fixed vocabulary can be credentials echoed by the server.
+const ERROR_CODES = new Set([
+  // OpenAI-compatible and ChatGPT
+  'unsupported_value', 'invalid_request_error', 'context_length_exceeded', 'rate_limit_exceeded',
+  'invalid_api_key', 'insufficient_quota', 'billing_hard_limit_reached', 'model_not_found', 'server_error',
+  'subscription_sharing_usage_limit_exceeded', 'subscription_sharing_usage_unavailable',
+  'subscription_sharing_user_unavailable', 'subscription_sharing_user_not_eligible',
+  'subscription_sharing_invalid_user', 'subscription_sharing_unsupported_capability',
+  'subscription_sharing_route_not_supported', 'chatpass_v2_scope_not_authorized',
+  'chatpass_v2_invalid_authorization_context',
+  // Anthropic
+  'authentication_error', 'permission_error', 'not_found_error', 'rate_limit_error', 'api_error',
+  'overloaded_error', 'prompt_too_long',
+  // Gemini
+  'INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'PERMISSION_DENIED', 'UNAUTHENTICATED', 'NOT_FOUND',
+  'RESOURCE_EXHAUSTED', 'INTERNAL', 'UNAVAILABLE', 'DEADLINE_EXCEEDED',
+]);
 
-const SAFE_TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/;
-
-/** HTTP status plus machine-readable error code/type/param. Never free-form provider messages. */
 export function failureDetail(status: number, body: unknown): string | undefined {
-  const { error } = (body ?? {}) as { error?: { code?: unknown; type?: unknown; param?: unknown; status?: unknown } };
-  const parts = status > 0 ? [`HTTP ${status}`] : [];
-  for (const value of [error?.code, error?.type, error?.param, error?.status]) {
-    if (typeof value === 'string' && SAFE_TOKEN.test(value) && !parts.includes(value)) parts.push(value);
+  const { error } = (body ?? {}) as { error?: { code?: unknown; type?: unknown; status?: unknown } };
+  const parts = Number.isInteger(status) && status >= 100 && status <= 599 ? [`HTTP ${status}`] : [];
+  for (const value of [error?.code, error?.type, error?.status]) {
+    if (typeof value === 'string' && ERROR_CODES.has(value) && !parts.includes(value)) parts.push(value);
   }
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
@@ -74,6 +85,41 @@ export function responseFailure(status: number, body: unknown, retryAfter: strin
   return failure;
 }
 
+const OVERFLOW_CODES = new Set([
+  'context_length_exceeded',
+  'prompt_too_long',
+]);
+
+const OVERFLOW_MESSAGE_RE =
+  /(?:maximum context length|context_length_exceeded|prompt is too long|input token count.*exceed|exceeds the maximum (?:context|input) (?:length|tokens)|context window exceeded)/i;
+
+/**
+ * True only for confirmed provider input-context-length overflow responses (never HTTP 413,
+ * `request_too_large`, `string_above_max_length`, generic "too many tokens", auth, quota, or
+ * rate-limit errors). Never echoes provider error messages.
+ */
+export function isContextOverflowResponse(status: number, body: unknown): boolean {
+  if (status !== 0 && status !== 400 && status !== 422) return false;
+  const error = (body as { error?: { code?: unknown; type?: unknown; param?: unknown; message?: unknown } } | null)?.error;
+  if (!error || typeof error !== 'object') return false;
+  for (const val of [error.code, error.type, error.param]) {
+    if (typeof val === 'string' && OVERFLOW_CODES.has(val.toLowerCase())) return true;
+  }
+  return typeof error.message === 'string' && OVERFLOW_MESSAGE_RE.test(error.message);
+}
+
+/** A generation stopped because its context documents were paused, switched, edited or turned off. */
+export const CONTEXT_CHANGED_ERROR: Readonly<ProviderError> = Object.freeze({ code: 'aborted', message: 'Context changed' });
+
+export function isContextChangedError(error: ProviderError | undefined): boolean {
+  return error?.code === CONTEXT_CHANGED_ERROR.code && error.message === CONTEXT_CHANGED_ERROR.message;
+}
+
+/** True when a ProviderError represents a confirmed context-length overflow eligible for retry without docs. */
+export function isContextOverflowError(error: ProviderError): boolean {
+  return error.reason === 'context-overflow' || error.reason === 'chrome-ai-prompt-too-long';
+}
+
 function classifyResponse(status: number, body: unknown, retryAfter: string | null): ProviderFailure {
   const { error } = (body ?? {}) as { error?: {
     code?: unknown;
@@ -84,7 +130,7 @@ function classifyResponse(status: number, body: unknown, retryAfter: string | nu
   const codes = [error?.code, error?.type, error?.status];
   if (codes.includes('subscription_sharing_usage_limit_exceeded')) {
     return new ProviderFailure('quota', {
-      retryAfterMs: retryDelay(retryAfter),
+      retryAfterMs: parseResetDelayMs(retryAfter),
       message: 'ChatGPT plan usage limit reached. Manage usage in ChatGPT settings.',
     });
   }
@@ -114,14 +160,19 @@ function classifyResponse(status: number, body: unknown, retryAfter: string | nu
     return new ProviderFailure('quota');
   }
   if (status === 429 || codes.includes('RESOURCE_EXHAUSTED') || codes.includes('rate_limit_exceeded')) {
-    return new ProviderFailure('rate-limit', { retryAfterMs: retryDelay(retryAfter) });
+    return new ProviderFailure('rate-limit', { retryAfterMs: parseResetDelayMs(retryAfter) });
   }
   if (status >= 500) return new ProviderFailure('server');
+  if (isContextOverflowResponse(status, body)) {
+    return new ProviderFailure('bad-request', { reason: 'context-overflow' });
+  }
   if (status >= 400) return new ProviderFailure('bad-request');
   return new ProviderFailure('unknown');
 }
 
 export function asProviderFailure(cause: unknown, signal?: AbortSignal): ProviderFailure {
+  // An expired `AbortSignal.timeout` is a provider that did not answer, not a user's Stop.
+  if (signal?.aborted && (signal.reason as Error | undefined)?.name === 'TimeoutError') return new ProviderFailure('network');
   if (signal?.aborted || (cause instanceof Error && cause.name === 'AbortError')) {
     return new ProviderFailure('aborted');
   }

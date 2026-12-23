@@ -40,7 +40,6 @@ export {
 export const CHATGPT_AUTHORIZE_URL = `${CHATGPT_AUTH_ISSUER}/api/accounts/authorize`;
 export const CHATGPT_TOKEN_URL = `${CHATGPT_AUTH_ISSUER}/api/accounts/oauth/token`;
 export const CHATGPT_RESOURCE_URL = 'https://api.openai.com/v1';
-export const CHATGPT_MANAGE_USAGE_URL = 'https://chatgpt.com/settings/usage';
 
 const AGENT_NAME_HINT = 'Studios';
 const CALLBACK_PATH = '/auth/callback';
@@ -398,6 +397,9 @@ export async function ensureFreshChatGptConfig(
         await replaceCredentials({ chatGptClientId: cause.invalidClient ? undefined : clientId });
         await clearProfileTokens(clientId, cause.invalidClient);
       }
+      // Refresh starts before expiry, so a temporary failure must not reject a token that still works.
+      const temporary = cause instanceof ProviderFailure && ['network', 'server', 'rate-limit'].includes(cause.error.code);
+      if (temporary && (saved.expiresAt ?? 0) > Date.now()) return { ...saved, chatGptClientId: clientId };
       throw cause;
     }
   }, signal);

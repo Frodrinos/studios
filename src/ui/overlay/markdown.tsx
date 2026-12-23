@@ -14,15 +14,15 @@ export type MarkdownBlock =
   | { type: 'lead'; text: string }
   | { type: 'paragraph'; lines: string[] }
   | { type: 'ul'; items: string[]; emphasizeFirst?: boolean }
-  | { type: 'ol'; items: string[]; emphasizeFirst?: boolean }
+  | { type: 'ol'; items: string[]; numbers: number[]; emphasizeFirst?: boolean }
   | { type: 'code'; language: string; content: string; unclosed?: boolean }
   | { type: 'math-block'; content: string; unclosed?: boolean };
 
 const RECONSTRUCTED_RE = /^≈(?:\s+(.*))?$/;
 const UL_ITEM_RE = /^\s*[-*•]\s+(.*)$/;
-const OL_ITEM_RE = /^\s*\d+[.)]\s+(.*)$/;
+const OL_ITEM_RE = /^\s*(\d+)[.)]\s+(.*)$/;
 const HEADING_RE = /^#{1,6}\s+(.*)$/;
-const FENCE_OPEN_RE = /^```([\w+-]*)\s*$/;
+const FENCE_OPEN_RE = /^```\s*([^\s`]*)[^`]*$/;
 const FENCE_CLOSE_RE = /^```\s*$/;
 const PLAIN_BASE_RE = /[A-Za-z0-9)\u0370-\u03FF]/;
 const PLAIN_SUP_TOKEN_RE = /^-?[A-Za-z0-9]+/;
@@ -571,15 +571,18 @@ export function parseMarkdownBlocks(raw: string): MarkdownBlock[] {
     const olMatch = OL_ITEM_RE.exec(line);
     if (olMatch) {
       const items: string[] = [];
+      // Keep the written numbers: a list can go on after a gap or name quiz questions. "1. 1. 1." still counts up.
+      const numbers: number[] = [];
       const emphasizeFirst = !hasLead;
       hasLead = true;
       while (i < lines.length) {
         const m = OL_ITEM_RE.exec(lines[i] ?? '');
         if (!m) break;
-        items.push((m[1] ?? '').trim());
+        items.push((m[2] ?? '').trim());
+        numbers.push(Math.max(Number(m[1]), (numbers.at(-1) ?? -1) + 1));
         i += 1;
       }
-      blocks.push({ type: 'ol', items, emphasizeFirst });
+      blocks.push({ type: 'ol', items, numbers, emphasizeFirst });
       continue;
     }
 
@@ -766,6 +769,7 @@ export function AnswerMarkdown({
                 {block.items.map((item, itemIdx) => (
                   <li
                     key={itemIdx}
+                    value={block.numbers[itemIdx]}
                     data-sf-lead={block.emphasizeFirst && itemIdx === 0 ? 'true' : undefined}
                     className={
                       block.emphasizeFirst && itemIdx === 0

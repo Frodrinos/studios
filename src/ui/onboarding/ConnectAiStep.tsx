@@ -91,10 +91,10 @@ function ApiKeyCheckRow({
   const opts = strings.settings;
   return (
     <>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <div
           style={surfaceBg ? { backgroundColor: 'var(--sf-surface)', borderColor: 'var(--sf-border)' } : FIELD_STYLE}
-          className="sf-field-focus flex h-9 flex-1 items-center rounded-lg border pr-1.5"
+          className="sf-field-focus flex h-9 min-w-[10rem] flex-1 items-center rounded-lg border pr-1.5"
         >
           <input
             id={id}

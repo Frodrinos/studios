@@ -5,17 +5,23 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from 'react';
 import { assistantGate } from '@/src/core/consent';
-import type { OverlaySettings, PublicSettings, Settings } from '@/src/core/contracts';
+import type { MeetingPlatform, OverlaySettings, PublicSettings, Settings } from '@/src/core/contracts';
 import type { ShortcutBindings } from '@/src/core/runtime-messages';
 import { DEFAULT_SETTINGS, normalizePublicSettings, toPublicSettings } from '@/src/core/settings-pure';
+import { redactSecrets } from '@/src/docs/safety';
 import type { ChatGptLimitWarning } from '@/src/providers/chatgpt-usage';
+import { AnswerModeControl } from '@/src/ui/components/AnswerModeControl';
 import { CHATGPT_MANAGE_USAGE_URL, ChatGptLimitsButton } from '@/src/ui/components/ChatGptLimitsButton';
 import { CatMascot, PawDots, type CatMood } from '@/src/ui/components/CatMascot';
 import { FontSizeStepper, transparencyPercentToOpacity } from '@/src/ui/components/DisplayControls';
 import {
+  CameraIcon,
+  CameraOffIcon,
   CheckIcon,
   CloseIcon,
   CopyIcon,
+  FileTextIcon,
+  InfoIcon,
   ResizeGripIcon,
   SparkIcon,
   StopIcon,
@@ -27,10 +33,13 @@ import {
   StatusIndicator,
   type StatusTone,
 } from '@/src/ui/components/primitives';
+import { isChatGptPlanLimit } from '@/src/ui/i18n/errors';
 import { formatProviderError, getOverlayStrings as getStrings } from '@/src/ui/i18n/overlay';
+import { getProviderDisplayName } from '@/src/ui/provider-names';
+import type { ScreenNotice } from '@/src/content/screen-question';
 import type { OverlaySettingsStore } from '@/src/ui/settings-store';
 import { AnswerMarkdown, extractReconstructedQuestion } from './markdown';
-import { formatModelDisplayName } from './model-labels';
+import { formatModelDisplayName, windowNotice } from './model-labels';
 import {
   OVERLAY_MAX_FONT_SIZE,
   OVERLAY_MAX_OPACITY,
@@ -41,6 +50,7 @@ import {
   createInitialState,
   deriveViewMode,
   getDisplayedAnswer,
+  historyPosition,
   isErrorActionSettings,
   overlayReducer,
 } from './state';
@@ -50,6 +60,7 @@ const COLLAPSED_STORAGE_KEY = 'suflyorOverlayCollapsed';
 const DEFAULT_SHORTCUTS: ShortcutBindings = {
   toggleOverlay: 'Alt+H',
   answerLatest: 'Alt+A',
+  screenQuestion: 'Alt+S',
 };
 const MAX_TRANSPARENCY = Math.round((1 - OVERLAY_MIN_OPACITY) * 100);
 
@@ -81,14 +92,28 @@ function keepHostFocus(event: ReactMouseEvent) {
   event.preventDefault();
 }
 
+function getDeepActiveElement(root: Node | null): HTMLElement | null {
+  let active: Element | null =
+    root instanceof ShadowRoot && root.activeElement
+      ? root.activeElement
+      : document.activeElement;
+  while (active instanceof HTMLElement && active.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  return active instanceof HTMLElement ? active : null;
+}
+
 const SETTINGS_HINT_MS = 8000;
+const SHUTTER_FEEDBACK_MS = 280;
 
 export interface OverlayAppProps {
   controller: OverlayController;
   settingsStore: OverlaySettingsStore;
+  /** The meeting site the overlay runs on: it picks the "turn on captions" wording. */
+  platform?: MeetingPlatform;
 }
 
-export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
+export function OverlayApp({ controller, settingsStore, platform = 'meet' }: OverlayAppProps) {
   const [state, dispatch] = useReducer(overlayReducer, undefined, () =>
     createInitialState(controller.getStatus()),
   );
@@ -99,11 +124,14 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
       overlay: clampOverlayRect(DEFAULT_SETTINGS.overlay, vp.width, vp.height),
     };
   });
-  const [collapsed, setCollapsed] = useState<boolean>(() => readCollapsedState());
+  const [collapsed, setCollapsed] = useState<boolean>(() =>
+    controller.getScreenNotice() ? false : readCollapsedState(),
+  );
   const [showDisplayMenu, setShowDisplayMenu] = useState(false);
   const [draftOpacity, setDraftOpacity] = useState<number | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [justAnswered, setJustAnswered] = useState(false);
+  const [shutterActive, setShutterActive] = useState(false);
   const [hasMoreBelow, setHasMoreBelow] = useState(false);
   const [expandedRawCaptionKey, setExpandedRawCaptionKey] = useState<string | null>(null);
   const [utteranceState, setUtteranceState] = useState<{
@@ -117,6 +145,12 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
   const [limitWarning, setLimitWarning] = useState<ChatGptLimitWarning | null>(() => controller.getLimitWarning());
   // Chrome refused to open the toolbar popup: ask the user to click the extension icon.
   const [settingsHint, setSettingsHint] = useState(false);
+  const [screenNoticeState, setScreenNoticeState] = useState<{
+    controller: OverlayController;
+    notice: ScreenNotice | null;
+  }>(() => ({ controller, notice: controller.getScreenNotice() }));
+  const screenNotice =
+    screenNoticeState.controller === controller ? screenNoticeState.notice : controller.getScreenNotice();
 
   const hasUtterance = utteranceState.controller === controller ? utteranceState.heard : controller.hasUtterance();
   const shortcuts = shortcutsState.controller === controller ? shortcutsState.bindings : DEFAULT_SHORTCUTS;
@@ -128,10 +162,15 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
   const displayMenuRef = useRef<HTMLDivElement | null>(null);
   const displayToggleRef = useRef<HTMLSpanElement | null>(null);
   const opacityInputRef = useRef<HTMLInputElement | null>(null);
+  const screenBtnRef = useRef<HTMLButtonElement | null>(null);
+  const confirmDialogRef = useRef<HTMLDivElement | null>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const lastAnswerIdRef = useRef<string | null>(null);
   const lastDraftIdRef = useRef<string | null>(null);
+  const lastScreenDraftIdRef = useRef<string | null>(null);
   const pleasedTimerRef = useRef<number | null>(null);
+  const shutterTimerRef = useRef<number | null>(null);
   const pointerCleanupRef = useRef<(() => void) | null>(null);
   const suppressPillClickRef = useRef(false);
 
@@ -156,6 +195,64 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
     return () => window.clearTimeout(timer);
   }, [settingsHint]);
 
+  // The capture hints fade like the settings hint; the confirmation waits for the user, the reading status for
+  // the text.
+  useEffect(() => {
+    if (!screenNotice || screenNotice.type === 'confirm' || screenNotice.type === 'reading') return;
+    const timer = window.setTimeout(() => setScreenNoticeState({ controller, notice: null }), SETTINGS_HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [screenNotice, controller]);
+
+  const confirmOpen = screenNotice?.type === 'confirm';
+  useEffect(() => {
+    if (!confirmOpen) return;
+    const cancelBtn = cancelBtnRef.current;
+    const dialog = confirmDialogRef.current;
+    const rootNode = cancelBtn?.getRootNode() ?? null;
+    const currentFocus = getDeepActiveElement(rootNode);
+    const prev =
+      currentFocus &&
+      currentFocus !== document.body &&
+      currentFocus !== document.documentElement &&
+      !dialog?.contains(currentFocus)
+        ? currentFocus
+        : null;
+    cancelBtn?.focus({ preventScroll: true });
+
+    let focusRestored = false;
+    const restoreFocus = () => {
+      if (focusRestored) return;
+      focusRestored = true;
+      if (prev && prev.isConnected) {
+        prev.focus({ preventScroll: true });
+      } else if (prev) {
+        screenBtnRef.current?.focus({ preventScroll: true });
+      } else {
+        const active = getDeepActiveElement(rootNode);
+        if (active && (active === cancelBtn || dialog?.contains(active))) {
+          active.blur();
+        }
+      }
+    };
+
+    const onKeyDown = (event: Event) => {
+      if (!(event instanceof KeyboardEvent) || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      controller.confirmScreenQuestion(false);
+      restoreFocus();
+    };
+
+    const shadowRoot = rootNode instanceof ShadowRoot ? rootNode : null;
+    shadowRoot?.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      shadowRoot?.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keydown', onKeyDown);
+      restoreFocus();
+    };
+  }, [confirmOpen, controller]);
+
   const retryFailed = () => {
     if (state.failedAnswerId) controller.retry(state.failedAnswerId);
     else controller.answerLatest();
@@ -163,15 +260,38 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
 
   useEffect(() => {
     dispatch({ type: 'status', status: controller.getStatus() });
-    const unsubAnswer = controller.onAnswer((event) => dispatch({ type: 'answer', event }));
+    const unsubAnswer = controller.onAnswer((event) => {
+      dispatch({ type: 'answer', event });
+      const isScreenReveal =
+        (event.type === 'start' && event.screen === true) ||
+        (event.type === 'error' &&
+          (event.answerId.startsWith('screen-error-') ||
+            event.error.reason === 'screen-no-text' ||
+            event.error.reason === 'vision-unsupported'));
+      if (isScreenReveal) {
+        setCollapsed(false);
+        writeCollapsedState(false);
+      }
+    });
+    const unsubNewCall = controller.onNewCall(() => dispatch({ type: 'new-call' }));
     const unsubStatus = controller.onStatus((status) => dispatch({ type: 'status', status }));
     const unsubLimit = controller.onLimitWarning((warning) => setLimitWarning(warning));
     const unsubUtterance = controller.onHasUtterance((heard) => setUtteranceState({ controller, heard }));
+    const unsubScreen = controller.onScreenNotice((notice) => {
+      setScreenNoticeState({ controller, notice });
+      // The confirmation and hints must be visible: open the overlay from its collapsed pill.
+      if (notice) {
+        setCollapsed(false);
+        writeCollapsedState(false);
+      }
+    });
     return () => {
       unsubAnswer();
+      unsubNewCall();
       unsubStatus();
       unsubLimit();
       unsubUtterance();
+      unsubScreen();
     };
   }, [controller]);
 
@@ -241,6 +361,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
       pointerCleanupRef.current?.();
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (pleasedTimerRef.current !== null) window.clearTimeout(pleasedTimerRef.current);
+      if (shutterTimerRef.current !== null) window.clearTimeout(shutterTimerRef.current);
     };
   }, []);
 
@@ -293,6 +414,19 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [draftId]);
 
+  // One-shot shutter feedback plays only after capture returns and the screen answer starts.
+  const screenDraftId = state.draft?.screen ? state.draft.id : null;
+  useEffect(() => {
+    if (!screenDraftId || screenDraftId === lastScreenDraftIdRef.current) return;
+    lastScreenDraftIdRef.current = screenDraftId;
+    setShutterActive(true);
+    if (shutterTimerRef.current !== null) window.clearTimeout(shutterTimerRef.current);
+    shutterTimerRef.current = window.setTimeout(() => {
+      setShutterActive(false);
+      shutterTimerRef.current = null;
+    }, SHUTTER_FEEDBACK_MS);
+  }, [screenDraftId]);
+
   // A finished answer scrolls to the top and makes the header mascot look pleased for a moment.
   const latestHistoryId = state.history[0]?.id ?? null;
   useEffect(() => {
@@ -325,13 +459,17 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
   const isStreaming = viewMode === 'streaming';
   const isActive = viewMode === 'thinking' || isStreaming;
 
-  // Streaming never scrolls on its own, so the first line stays in view; the jump pill offers the rest.
-  useEffect(() => {
+  const handleScroll = useCallback(() => {
     const el = scrollRef.current;
-    if (!el || !isStreaming) return;
+    if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     setHasMoreBelow(distanceFromBottom > 24);
-  }, [displayedText, isStreaming]);
+  }, []);
+
+  // Streaming never scrolls on its own, so the first line stays in view; the jump pill offers the rest.
+  useEffect(() => {
+    if (isStreaming) handleScroll();
+  }, [displayedText, isStreaming, handleScroll]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -340,13 +478,6 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
       setHasMoreBelow(false);
     }
   }, [state.historyIndex]);
-
-  const handleScroll = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setHasMoreBelow(distanceFromBottom > 24);
-  }, []);
 
   const jumpToBottom = useCallback(() => {
     const el = scrollRef.current;
@@ -428,7 +559,9 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
   const startDrag = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
-      if ((event.target as HTMLElement | null)?.closest('button, input')) return;
+      if ((event.target as HTMLElement | null)?.closest('button, input, a, [role="radiogroup"], [data-sf-no-drag]')) {
+        return;
+      }
       event.preventDefault();
 
       const startX = event.clientX;
@@ -565,7 +698,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
 
   if (settings.overlay.hidden) return null;
 
-  const strings = getStrings(settings.language);
+  const strings = getStrings(settings.language, platform);
   const { overlay } = settings;
   const effectiveOpacity = draftOpacity ?? overlay.opacity;
   const transparencyPercent = Math.round((1 - effectiveOpacity) * 100);
@@ -610,7 +743,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
         <button
           type="button"
           aria-label={`${strings.brand} — ${strings.actions.show}`}
-          title={strings.actions.collapseTooltip(shortcuts.toggleOverlay)}
+          title={strings.actions.visibilityTooltip(shortcuts.toggleOverlay, collapsed)}
           onPointerDown={startPillDrag}
           onMouseDown={keepHostFocus}
           onClick={() => {
@@ -642,9 +775,9 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
   }
 
   const historyTotal = state.history.length;
-  const activeHistoryIdx = state.historyIndex === null ? 0 : state.historyIndex;
-  const canStepOlder = historyTotal > 1 && activeHistoryIdx < historyTotal - 1;
-  const canStepNewer = historyTotal > 1 && activeHistoryIdx > 0;
+  const { position: answerPosition, total: answerTotal } = historyPosition(state);
+  const canStepOlder = answerPosition < answerTotal;
+  const canStepNewer = answerPosition > 1;
   const isBrowsingHistory = state.historyIndex !== null;
 
   const showInlineReadinessBanner =
@@ -661,11 +794,19 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
     viewMode === 'no-provider'
       ? undefined
       : displayed?.model ?? state.status.provider?.model;
-  const headerModelLabel = rawHeaderModel
+  const headerOriginProvider =
+    displayed?.provider && displayed.provider !== state.status.provider?.id
+      ? getProviderDisplayName(displayed.provider)
+      : undefined;
+  const headerModelText = rawHeaderModel
     ? displayed?.model && displayed.fallback
-      ? `${formatModelDisplayName(rawHeaderModel)} · ${strings.status.fallbackModel}`
+      ? `${formatModelDisplayName(rawHeaderModel)} · ${displayed.fallback === 'window' ? windowNotice[settings.language] : strings.status.fallbackModel}`
       : formatModelDisplayName(rawHeaderModel)
     : undefined;
+  const headerModelLabel =
+    headerOriginProvider && headerModelText
+      ? `${headerOriginProvider} · ${headerModelText}`
+      : headerModelText ?? headerOriginProvider;
 
   const reconstructedQuestion =
     displayed && viewMode !== 'withdrawn' ? extractReconstructedQuestion(displayed.text) : null;
@@ -695,6 +836,8 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
           : answerDisabledReason === 'no-provider'
             ? strings.status.noProvider
             : undefined;
+  // A screen question needs no captions, only a consented connection.
+  const screenDisabled = answerDisabledReason === 'gated' || answerDisabledReason === 'no-provider';
   const answerButtonTitle =
     answerDisabledHint ??
     (shortcuts.answerLatest
@@ -704,33 +847,47 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
     ? strings.empty.listeningManualWithShortcut(shortcuts.answerLatest)
     : strings.empty.listeningManualNoShortcut;
 
+  const isCompactWidth = overlay.width < 320;
+  const effectiveHeight = confirmOpen
+    ? Math.max(overlay.height, isCompactWidth ? 262 : 232)
+    : overlay.height;
   const shellPositionStyle: CSSProperties = {
     position: 'fixed',
     left: `${overlay.x}px`,
     top: `${overlay.y}px`,
     width: `${overlay.width}px`,
-    height: `${overlay.height}px`,
+    height: `${effectiveHeight}px`,
   };
+  const reading = screenNotice?.type === 'reading';
+  const headerStatusLabel = reading
+    ? strings.status.reading
+    : shutterActive && viewMode === 'thinking' ? strings.status.capturing : statusMeta.label;
+  const screenBtnBusy = shutterActive || reading;
+  const screenBtnLabel = reading
+    ? strings.status.reading
+    : shutterActive ? strings.screen.capturing : strings.screen.button;
+  const screenBtnActive = shutterActive || confirmOpen;
+  const screenBtnDisabled = screenDisabled || isActive || reading;
 
   return (
     <section
       aria-label={strings.brand}
       data-sf-overlay="true"
       data-sf-state={viewMode}
+      data-sf-active={isActive ? 'true' : undefined}
+      data-sf-capturing={shutterActive ? 'true' : undefined}
       data-sf-motion={settings.animations ? undefined : 'off'}
       style={{
         ...shellPositionStyle,
         opacity: effectiveOpacity,
         backgroundColor: 'var(--sf-bg)',
-        borderColor: isActive ? 'var(--sf-border-hover)' : 'var(--sf-border)',
-        boxShadow: 'var(--sf-shadow)',
         color: 'var(--sf-text)',
       }}
       className="sf-overlay-shell pointer-events-auto flex flex-col overflow-hidden rounded-[14px] border font-sans backdrop-blur-md select-none"
     >
+      <div aria-hidden="true" className="sf-shutter-veil" />
       <div
         aria-hidden="true"
-        style={{ opacity: isActive ? 0.9 : 0.45 }}
         className="sf-overlay-accent pointer-events-none h-[1.5px] w-full shrink-0"
       />
       <header
@@ -738,7 +895,9 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
         onPointerDown={startDrag}
         onMouseDown={keepHostFocus}
         style={{ borderColor: 'var(--sf-border-subtle)' }}
-        className="flex h-[38px] shrink-0 cursor-grab items-center justify-between gap-2 border-b px-3 active:cursor-grabbing"
+        className={`flex h-[38px] shrink-0 cursor-grab items-center justify-between border-b active:cursor-grabbing ${
+          isCompactWidth ? 'gap-1.5 pl-2.5 pr-2' : 'gap-2 pl-3 pr-2.5'
+        }`}
       >
         <StatusIndicator
           icon={
@@ -752,29 +911,45 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
               onMouseDown={keepHostFocus}
             />
           }
-          label={statusMeta.label}
+          label={headerStatusLabel}
           detail={headerModelLabel}
           tone={statusMeta.tone}
           pulse={statusMeta.pulse}
         />
 
-        <div className="flex shrink-0 items-center gap-1">
-          {activeLimitWarning && (
-            <a
-              href={CHATGPT_MANAGE_USAGE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-sf-low-limit="true"
-              title={strings.usage.lowLimitTooltip(activeLimitWarning.remainingPercent, activeLimitResetText)}
-              onMouseDown={keepHostFocus}
-              style={{
-                backgroundColor: 'var(--sf-warn-soft)',
-                color: 'var(--sf-warn)',
-              }}
-              className="mr-0.5 inline-flex h-[22px] items-center rounded-full px-2 text-[11px] font-semibold tabular-nums transition-opacity hover:opacity-85"
-            >
-              {strings.usage.lowLimitBadge(activeLimitWarning.remainingPercent)}
-            </a>
+        <div className={`flex shrink-0 items-center ${isCompactWidth ? 'gap-0.5' : 'gap-1'}`}>
+          {!isCompactWidth && (
+            <>
+              <AnswerModeControl
+                compact
+                settings={settings}
+                supported={settings.thinkSupported}
+                onMouseDown={keepHostFocus}
+                onChange={(answerMode) => void settingsStore.update({ answerMode })}
+              />
+              <span
+                aria-hidden="true"
+                style={{ backgroundColor: 'var(--sf-border-subtle)' }}
+                className="mx-0.5 h-[14px] w-px shrink-0"
+              />
+              {activeLimitWarning && (
+                <a
+                  href={CHATGPT_MANAGE_USAGE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-sf-low-limit="true"
+                  title={strings.usage.lowLimitTooltip(activeLimitWarning.remainingPercent, activeLimitResetText)}
+                  onMouseDown={keepHostFocus}
+                  style={{
+                    backgroundColor: 'var(--sf-warn-soft)',
+                    color: 'var(--sf-warn)',
+                  }}
+                  className="mr-0.5 inline-flex h-[22px] items-center rounded-full px-2 text-[11px] font-semibold tabular-nums transition-opacity hover:opacity-85"
+                >
+                  {strings.usage.lowLimitBadge(activeLimitWarning.remainingPercent)}
+                </a>
+              )}
+            </>
           )}
           {displayed?.text && (
             <IconButton
@@ -798,7 +973,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
           </span>
           <IconButton
             label={strings.actions.collapse}
-            title={strings.actions.collapseTooltip(shortcuts.toggleOverlay)}
+            title={strings.actions.visibilityTooltip(shortcuts.toggleOverlay, collapsed)}
             onMouseDown={keepHostFocus}
             onClick={handleCollapse}
           >
@@ -806,6 +981,109 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
           </IconButton>
         </div>
       </header>
+
+      {/* Compact sub-header strip below 320 px so the header keeps room for status text ("Распознаю текст…") and Close never clips. */}
+      {isCompactWidth && (
+        <div
+          data-sf-compact-strip="true"
+          onMouseDown={keepHostFocus}
+          style={{ borderColor: 'var(--sf-border-subtle)' }}
+          className="flex h-[30px] shrink-0 items-center justify-between gap-2 border-b px-2.5"
+        >
+          <AnswerModeControl
+            compact
+            narrow
+            settings={settings}
+            supported={settings.thinkSupported}
+            onMouseDown={keepHostFocus}
+            onChange={(answerMode) => void settingsStore.update({ answerMode })}
+          />
+          {activeLimitWarning && (
+            <a
+              href={CHATGPT_MANAGE_USAGE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-sf-low-limit="true"
+              title={strings.usage.lowLimitTooltip(activeLimitWarning.remainingPercent, activeLimitResetText)}
+              onMouseDown={keepHostFocus}
+              style={{
+                backgroundColor: 'var(--sf-warn-soft)',
+                color: 'var(--sf-warn)',
+              }}
+              className="inline-flex h-[20px] shrink-0 items-center rounded-full px-2 text-[11px] font-semibold tabular-nums transition-opacity hover:opacity-85"
+            >
+              {strings.usage.lowLimitBadge(activeLimitWarning.remainingPercent)}
+            </a>
+          )}
+        </div>
+      )}
+
+      {/* Active context documents strip — rendered ONLY when a set is active for this session. */}
+      {settings.activeContext && (
+        <div
+          data-sf-context-strip="true"
+          data-sf-context-state={
+            settings.activeContext.needsConfirm
+              ? 'needs-confirm'
+              : settings.activeContext.enabled
+                ? 'active'
+                : 'paused'
+          }
+          onMouseDown={keepHostFocus}
+          style={{
+            backgroundColor: settings.activeContext.enabled ? 'var(--sf-bg-subtle)' : 'var(--sf-warn-soft)',
+            borderColor: 'var(--sf-border-subtle)',
+          }}
+          className="flex h-[26px] shrink-0 items-center justify-between gap-2 border-b px-2.5 text-[11px]"
+        >
+          <span
+            title={`${settings.activeContext.name} · ${strings.context.docCount(settings.activeContext.docCount)}`}
+            className="inline-flex min-w-0 items-center gap-1.5 text-[var(--sf-text-strong)]"
+          >
+            <FileTextIcon
+              size={11}
+              className="shrink-0"
+            />
+            <span className="min-w-0 truncate font-medium">{settings.activeContext.name}</span>
+            <span className="shrink-0 tabular-nums text-[var(--sf-text-muted)]">
+              · {isCompactWidth ? settings.activeContext.docCount : strings.context.docCount(settings.activeContext.docCount)}
+            </span>
+          </span>
+          {settings.activeContext.needsConfirm ? (
+            <button
+              type="button"
+              data-sf-context-strip-confirm="true"
+              onMouseDown={keepHostFocus}
+              onClick={openSettings}
+              style={{ color: 'var(--sf-warn)' }}
+              className="shrink-0 cursor-pointer text-[10.5px] font-semibold underline-offset-2 hover:underline"
+            >
+              {strings.context.confirmInSettings}
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-sf-context-strip-toggle="true"
+              onMouseDown={keepHostFocus}
+              onClick={() => {
+                const nextEnabled = !settings.activeContext!.enabled;
+                setSettings((prev) =>
+                  prev.activeContext ? { ...prev, activeContext: { ...prev.activeContext, enabled: nextEnabled } } : prev,
+                );
+                void settingsStore.update({ contextEnabled: nextEnabled });
+              }}
+              style={{
+                backgroundColor: 'var(--sf-surface)',
+                borderColor: 'var(--sf-border)',
+                color: settings.activeContext.enabled ? 'var(--sf-text-strong)' : 'var(--sf-warn)',
+              }}
+              className="h-[19px] shrink-0 cursor-pointer rounded-full border px-2 text-[10.5px] font-medium hover:border-[var(--sf-border-hover)]"
+            >
+              {settings.activeContext.enabled ? strings.context.pause : strings.context.resume}
+            </button>
+          )}
+        </div>
+      )}
 
       <Collapsible open={showDisplayMenu} className="shrink-0">
         <div
@@ -891,6 +1169,24 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
         </p>
       )}
 
+      {(screenNotice?.type === 'shortcut' || screenNotice?.type === 'failed' || screenNotice?.type === 'use-screen') && (
+        <p
+          role="status"
+          data-sf-screen-hint={screenNotice.type}
+          style={{ backgroundColor: 'var(--sf-warn-soft)', borderColor: 'var(--sf-border-subtle)' }}
+          className="sf-enter flex shrink-0 items-start gap-2 border-b px-3 py-1.5 text-[11.5px] leading-snug text-[var(--sf-text-strong)]"
+        >
+          <InfoIcon size={12} className="mt-0.5 shrink-0 text-[var(--sf-warn)]" />
+          <span className="min-w-0 flex-1">
+            {screenNotice.type === 'shortcut'
+              ? strings.screen.shortcutHint(shortcuts.screenQuestion)
+              : screenNotice.type === 'use-screen'
+                ? strings.screen.useScreenOnCall(shortcuts.screenQuestion)
+                : strings.screen.failed}
+          </span>
+        </p>
+      )}
+
       {/* A finished answer stays readable after the provider or captions go away. */}
       {!gated && showInlineReadinessBanner && (
         <div
@@ -903,7 +1199,9 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
           <span className="truncate">
             {state.status.provider === null
               ? strings.empty.noProviderTitle
-              : `${strings.empty.captionsOffPrefix} C ${strings.empty.captionsOffSuffix}`}
+              : strings.empty.captionsOffKey
+                ? `${strings.empty.captionsOffPrefix} ${strings.empty.captionsOffKey} ${strings.empty.captionsOffSuffix}`
+                : strings.empty.captionsOffPrefix}
           </span>
           {state.status.provider === null && (
             <button
@@ -919,12 +1217,12 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
         </div>
       )}
 
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <div
           ref={scrollRef}
           onScroll={handleScroll}
           style={{ fontSize: `${overlay.fontSize}px` }}
-          className="sf-scroll flex-1 overflow-y-auto px-3.5 py-3 select-text"
+          className="sf-scroll min-h-0 flex-1 overflow-y-auto px-3.5 py-3 select-text"
         >
           {viewMode === gated && (
             <div data-sf-gate-card={gated} className="sf-enter flex h-full items-center gap-3.5 text-[13px]">
@@ -975,17 +1273,22 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
                   {strings.empty.captionsOffTitle}
                 </p>
                 <p className="leading-relaxed text-[var(--sf-text-muted)]">
-                  {strings.empty.captionsOffPrefix}{' '}
-                  <kbd
-                    style={{
-                      backgroundColor: 'var(--sf-bg-subtle)',
-                      borderColor: 'var(--sf-border)',
-                    }}
-                    className="mx-0.5 inline-flex min-w-[22px] items-center justify-center rounded border px-1.5 py-0.5 font-mono text-[12px] font-semibold text-[var(--sf-text-strong)]"
-                  >
-                    C
-                  </kbd>{' '}
-                  {strings.empty.captionsOffSuffix}
+                  {strings.empty.captionsOffPrefix}
+                  {strings.empty.captionsOffKey && (
+                    <>
+                      {' '}
+                      <kbd
+                        style={{
+                          backgroundColor: 'var(--sf-bg-subtle)',
+                          borderColor: 'var(--sf-border)',
+                        }}
+                        className="mx-0.5 inline-flex min-w-[22px] items-center justify-center rounded border px-1.5 py-0.5 font-mono text-[12px] font-semibold text-[var(--sf-text-strong)]"
+                      >
+                        {strings.empty.captionsOffKey}
+                      </kbd>{' '}
+                      {strings.empty.captionsOffSuffix}
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -1008,7 +1311,12 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
           {viewMode === 'error' && state.error && (() => {
             const isChatGptLimitError =
               state.status.provider?.id === 'chatgpt' &&
-              (state.error.code === 'quota' || state.error.code === 'rate-limit');
+              isChatGptPlanLimit(state.error);
+            const isVisionError = state.error.reason === 'vision-unsupported';
+            const errorMessage = formatProviderError(state.error, strings, {
+              providerId: state.status.provider?.id,
+              includeDetail: false,
+            });
             return (
               <div
                 role="alert"
@@ -1016,14 +1324,25 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
                   backgroundColor: 'var(--sf-danger-soft)',
                   borderColor: 'var(--sf-border-subtle)',
                 }}
-                className="flex flex-col items-start gap-2.5 rounded-xl border p-3.5 text-[14px]"
+                className="flex flex-col items-start gap-2.5 rounded-xl border p-3.5 text-[13.5px]"
               >
-                <p className="leading-relaxed text-[var(--sf-text-strong)]">
-                  {formatProviderError(state.error, strings, {
-                    providerId: state.status.provider?.id,
-                    includeDetail: false,
-                  })}
-                </p>
+                {isVisionError ? (
+                  <div className="flex items-start gap-[9px]">
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        backgroundColor: 'var(--sf-danger-soft)',
+                        color: 'var(--sf-danger)',
+                      }}
+                      className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]"
+                    >
+                      <CameraOffIcon size={14} />
+                    </span>
+                    <p className="leading-normal text-[var(--sf-text-strong)]">{errorMessage}</p>
+                  </div>
+                ) : (
+                  <p className="leading-relaxed text-[var(--sf-text-strong)]">{errorMessage}</p>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   {isChatGptLimitError ? (
                     <>
@@ -1049,7 +1368,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
                       type="button"
                       onMouseDown={keepHostFocus}
                       onClick={openSettings}
-                      className="sf-btn-primary cursor-pointer rounded-lg px-3 py-1.5 text-[12.5px] font-medium"
+                      className="sf-btn-primary inline-flex h-[30px] cursor-pointer items-center rounded-lg px-3 text-[12.5px] font-medium"
                     >
                       {strings.actions.openSettings}
                     </button>
@@ -1058,7 +1377,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
                       type="button"
                       onMouseDown={keepHostFocus}
                       onClick={retryFailed}
-                      className="sf-btn-primary cursor-pointer rounded-lg px-3 py-1.5 text-[12.5px] font-medium"
+                      className="sf-btn-primary inline-flex h-[30px] cursor-pointer items-center rounded-lg px-3 text-[12.5px] font-medium"
                     >
                       {strings.actions.retry}
                     </button>
@@ -1076,7 +1395,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
                       style={{ backgroundColor: 'var(--sf-bg-subtle)' }}
                       className="mt-1.5 block break-all rounded-md px-2 py-1 font-mono text-[11px] text-[var(--sf-text-muted)] select-text"
                     >
-                      {state.error.detail}
+                      {redactSecrets(state.error.detail).text}
                     </code>
                   </details>
                 )}
@@ -1113,6 +1432,38 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
           {(viewMode === 'thinking' || viewMode === 'streaming' || viewMode === 'answered') &&
             displayed && (
               <div className="space-y-2.5">
+                {(displayed.screen || (displayed.contextSourceCount !== undefined && displayed.contextSourceCount > 0)) && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {displayed.screen && (
+                      <span
+                        data-sf-screen-answer="true"
+                        style={{
+                          backgroundColor: 'var(--sf-accent-soft)',
+                          color: 'var(--sf-btn-accent-fg)',
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full px-[7px] py-[2px] text-[10.5px] font-semibold leading-[1.3] tracking-[0.01em]"
+                      >
+                        <CameraIcon size={11} />
+                        <span>{strings.screen.marker}</span>
+                      </span>
+                    )}
+                    {displayed.contextSourceCount !== undefined && displayed.contextSourceCount > 0 && (
+                      <span
+                        data-sf-context-sources="true"
+                        style={{
+                          backgroundColor: 'var(--sf-bg-subtle)',
+                          borderColor: 'var(--sf-border)',
+                          color: 'var(--sf-text-muted)',
+                        }}
+                        className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border px-[7px] py-[2px] text-[10.5px] font-medium leading-[1.3]"
+                      >
+                        <FileTextIcon size={10} className="shrink-0" />
+                        <span className="truncate">{strings.context.sentChip(displayed.contextSourceCount)}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {reconstructedQuestion !== null ? (
                   <div
                     data-sf-reconstructed="true"
@@ -1210,6 +1561,56 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
             ↓ {strings.actions.jumpToBottom}
           </button>
         )}
+
+        {screenNotice?.type === 'confirm' && (
+          <div
+            ref={confirmDialogRef}
+            role="alertdialog"
+            aria-modal="false"
+            aria-labelledby="sf-screen-confirm-title"
+            data-sf-screen-confirm="true"
+            onMouseDown={keepHostFocus}
+            className="sf-screen-confirm flex flex-col gap-2.5 px-3 py-2.5"
+          >
+            <div className="flex items-center gap-[9px]">
+              <span
+                aria-hidden="true"
+                style={{
+                  backgroundColor: 'var(--sf-accent-soft)',
+                  color: 'var(--sf-accent)',
+                }}
+                className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px]"
+              >
+                <CameraIcon size={14} />
+              </span>
+              <p
+                id="sf-screen-confirm-title"
+                className="m-0 min-w-0 flex-1 text-[12.5px] font-medium leading-[1.4] text-[var(--sf-text-strong)]"
+              >
+                {strings.screen.confirm(getProviderDisplayName(screenNotice.provider))}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-[7px]">
+              <button
+                ref={cancelBtnRef}
+                type="button"
+                onMouseDown={keepHostFocus}
+                onClick={() => controller.confirmScreenQuestion(false)}
+                className="sf-btn-secondary inline-flex h-[26px] cursor-pointer items-center justify-center rounded-[7px] px-[11px] text-[12px] font-medium"
+              >
+                {strings.screen.cancel}
+              </button>
+              <button
+                type="button"
+                onMouseDown={keepHostFocus}
+                onClick={() => controller.confirmScreenQuestion(true)}
+                className="sf-btn-primary inline-flex h-[26px] cursor-pointer items-center justify-center rounded-[7px] px-[11px] text-[12px] font-medium"
+              >
+                {strings.screen.send}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <footer
@@ -1217,7 +1618,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
         style={{ borderColor: 'var(--sf-border-subtle)' }}
         className="relative flex h-[38px] shrink-0 items-center justify-between gap-2 border-t px-3 pr-6"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
           {isActive ? (
             <button
               type="button"
@@ -1233,32 +1634,55 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
               <span>{strings.actions.stop}</span>
             </button>
           ) : (
-            <>
-              <span title={answerButtonTitle} className="inline-flex shrink-0">
-                <button
-                  type="button"
-                  disabled={answerDisabledReason !== null}
-                  onMouseDown={keepHostFocus}
-                  onClick={() => controller.answerLatest()}
-                  className="sf-btn-accent inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <SparkIcon />
-                  <span>{strings.actions.answerLatest}</span>
-                </button>
+            <span title={answerButtonTitle} className="inline-flex shrink-0">
+              <button
+                type="button"
+                disabled={answerDisabledReason !== null}
+                onMouseDown={keepHostFocus}
+                onClick={() => controller.answerLatest()}
+                className="sf-btn-accent inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <SparkIcon />
+                <span>{strings.actions.answerLatest}</span>
+              </button>
+            </span>
+          )}
+          <span
+            title={screenDisabled ? statusMeta.label : strings.screen.buttonTooltip(shortcuts.screenQuestion)}
+            className="inline-flex shrink-0"
+          >
+            <button
+              ref={screenBtnRef}
+              type="button"
+              data-sf-screen-button="true"
+              data-sf-active={screenBtnActive ? 'true' : undefined}
+              aria-label={screenBtnLabel}
+              aria-keyshortcuts={shortcuts.screenQuestion ?? undefined}
+              aria-busy={screenBtnBusy || undefined}
+              disabled={screenBtnDisabled}
+              onMouseDown={keepHostFocus}
+              onClick={() => controller.screenQuestion()}
+              className={`sf-btn-secondary inline-flex h-[26px] cursor-pointer items-center justify-center rounded-lg text-[12px] font-medium whitespace-nowrap ${
+                isCompactWidth ? 'w-[26px] px-0' : 'gap-1.5 px-2.5'
+              }`}
+            >
+              <CameraIcon size={13} className="sf-screen-btn-icon shrink-0" />
+              <span className={isCompactWidth ? 'sr-only' : undefined}>
+                {screenBtnLabel}
               </span>
-              {(answerDisabledReason === 'captions-off' || answerDisabledReason === 'no-utterance') && (
-                <span
-                  data-sf-answer-hint="true"
-                  className="min-w-0 truncate text-[11px] text-[var(--sf-text-faint)]"
-                >
-                  {answerDisabledHint}
-                </span>
-              )}
-            </>
+            </button>
+          </span>
+          {!isActive && (answerDisabledReason === 'captions-off' || answerDisabledReason === 'no-utterance') && (
+            <span
+              data-sf-answer-hint="true"
+              className="min-w-0 truncate text-[11px] text-[var(--sf-text-faint)]"
+            >
+              {answerDisabledHint}
+            </span>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--sf-text-muted)]">
+        <div className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--sf-text-muted)] empty:hidden">
           {isBrowsingHistory && isActive && (
             <button
               type="button"
@@ -1270,7 +1694,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
               {strings.actions.backToLive}
             </button>
           )}
-          {historyTotal > 1 && (
+          {answerTotal > 1 && (
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
@@ -1283,7 +1707,7 @@ export function OverlayApp({ controller, settingsStore }: OverlayAppProps) {
                 ‹
               </button>
               <span data-sf-history="true" className="min-w-[30px] text-center tabular-nums">
-                {activeHistoryIdx + 1}/{historyTotal}
+                {answerPosition}/{answerTotal}
               </span>
               <button
                 type="button"

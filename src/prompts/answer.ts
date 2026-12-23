@@ -1,6 +1,6 @@
 import { SKIP_MARKER, type AnswerStyle, type BuildAnswerPrompt, type Utterance } from '@/src/core/contracts';
 import { compactPrompt } from './compact';
-import { detectAnswerLanguageWithSource } from './language';
+import { detectAnswerLanguageWithSource, LANGUAGE_NAMES } from './language';
 import { MATH_RULE } from './math';
 
 // Budget caption and speaker characters before JSON encoding.
@@ -17,7 +17,7 @@ export const ANSWER_MAX_TOKENS: Readonly<Record<AnswerStyle, number>> = {
   detailed: 2048,
 };
 
-const STYLE_INSTRUCTIONS: Readonly<Record<AnswerStyle, readonly string[]>> = {
+export const STYLE_INSTRUCTIONS: Readonly<Record<AnswerStyle, readonly string[]>> = {
   short: [
     'Style: SHORT. Give a compact answer in one or two sentences.',
     'Add at most two very short bullets only if essential. Skip background explanations, extra examples, and trade-offs.',
@@ -30,9 +30,9 @@ const STYLE_INSTRUCTIONS: Readonly<Record<AnswerStyle, readonly string[]>> = {
   ],
 };
 
-function recentTranscript(utterances: Utterance[]) {
+export function recentTranscript(utterances: Utterance[], budget = TRANSCRIPT_CHARS) {
   const newestFirst = [];
-  let remaining = TRANSCRIPT_CHARS;
+  let remaining = budget;
   for (let i = utterances.length - 1; i >= 0 && remaining > 0; i--) {
     const { speaker, text, isSelf } = utterances[i]!;
     const size = speaker.length + text.length + 1;
@@ -84,7 +84,7 @@ export const buildAnswerPrompt: BuildAnswerPrompt = ({
   const detected = answerLanguage === 'auto'
     ? detectAnswerLanguageWithSource(question, transcript, language)
     : { language: answerLanguage, source: 'explicit' as const };
-  const languageName = detected.language === 'uk' ? 'Ukrainian' : 'Russian';
+  const languageName = LANGUAGE_NAMES[detected.language];
   const localUser = localUserName?.trim() || undefined;
   const index = transcript.findIndex(({ id }) => id === question.utteranceId);
   const source = transcript[index];

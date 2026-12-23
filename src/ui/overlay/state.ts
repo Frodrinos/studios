@@ -3,6 +3,7 @@ import type {
   AssistantStatus,
   OverlaySettings,
   ProviderError,
+  ProviderId,
   QuestionCandidate,
 } from '@/src/core/contracts';
 import type { AnswerRecord, OverlayViewMode } from './types';
@@ -25,8 +26,11 @@ interface ActiveDraft {
   question: QuestionCandidate;
   text: string;
   startedAt: number;
+  provider?: ProviderId;
   model?: string;
-  fallback?: boolean;
+  fallback?: boolean | 'window';
+  screen?: boolean;
+  contextSourceCount?: number;
 }
 
 export interface OverlayState {
@@ -45,6 +49,7 @@ export interface OverlayState {
 export type OverlayAction =
   | { type: 'answer'; event: AnswerEvent }
   | { type: 'status'; status: AssistantStatus }
+  | { type: 'new-call' }
   | { type: 'history-step'; delta: -1 | 1 }
   | { type: 'history-live' };
 
@@ -68,20 +73,43 @@ function restoreIdleOrLatest(state: OverlayState): OverlayState {
   };
 }
 
+/** An answer in flight or an error is on screen and not in `history`. */
+function liveIsBeyondHistory(state: OverlayState): boolean {
+  return state.phase !== 'idle' && state.phase !== 'answered';
+}
+
+/** Where the shown answer is among all of them, 1 being the newest. */
+export function historyPosition(state: OverlayState): { position: number; total: number } {
+  const extra = liveIsBeyondHistory(state) ? 1 : 0;
+  return {
+    position: state.historyIndex === null ? 1 : state.historyIndex + extra + 1,
+    total: state.history.length + extra,
+  };
+}
+
 function pushHistory(history: AnswerRecord[], record: AnswerRecord): AnswerRecord[] {
   const withoutDup = history.filter((item) => item.id !== record.id);
   return [record, ...withoutDup].slice(0, MAX_HISTORY);
 }
 
-function draftRecord(draft: ActiveDraft, at: number, model = draft.model, fallback = draft.fallback): AnswerRecord {
+function draftRecord(
+  draft: ActiveDraft,
+  at: number,
+  model = draft.model,
+  fallback = draft.fallback,
+  contextSourceCount = draft.contextSourceCount,
+): AnswerRecord {
   return {
     id: draft.id,
     question: draft.question.question,
     speaker: draft.question.speaker,
     text: draft.text,
     at,
+    ...(draft.provider !== undefined ? { provider: draft.provider } : {}),
     ...(model !== undefined ? { model } : {}),
     ...(fallback !== undefined ? { fallback } : {}),
+    ...(draft.screen ? { screen: true } : {}),
+    ...(contextSourceCount && contextSourceCount > 0 ? { contextSourceCount } : {}),
   };
 }
 
@@ -90,21 +118,20 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
     return { ...state, status: action.status };
   }
 
+  if (action.type === 'new-call') {
+    return createInitialState(state.status);
+  }
+
   if (action.type === 'history-live') {
     return { ...state, historyIndex: null };
   }
 
   if (action.type === 'history-step') {
-    if (state.history.length === 0) return state;
-    const currentIndex = state.historyIndex ?? 0;
-    const nextIndex = currentIndex + action.delta;
-    if (nextIndex < 0 || nextIndex >= state.history.length) return state;
-    // Stepping back to the newest answer while nothing is in flight returns to the live view.
-    const livePhase = state.phase === 'idle' || state.phase === 'answered';
-    return {
-      ...state,
-      historyIndex: nextIndex === 0 && livePhase ? null : nextIndex,
-    };
+    // The live view is the newest answer, or one step newer while an answer is in flight or failed.
+    const liveIndex = liveIsBeyondHistory(state) ? -1 : 0;
+    const nextIndex = (state.historyIndex ?? liveIndex) + action.delta;
+    if (nextIndex < liveIndex || nextIndex >= state.history.length) return state;
+    return { ...state, historyIndex: nextIndex === liveIndex ? null : nextIndex };
   }
 
   const { event } = action;
@@ -126,6 +153,8 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
           question: event.question,
           text: '',
           startedAt: event.at,
+          ...(state.status.provider ? { provider: state.status.provider.id, model: state.status.provider.model } : {}),
+          ...(event.screen ? { screen: true } : {}),
         },
         error: null,
         historyIndex: null,
@@ -135,6 +164,7 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
       if (!state.draft || state.draft.id !== event.answerId) return state;
       const model = event.model ?? state.draft.model;
       const fallback = event.fallback ?? state.draft.fallback;
+      const contextSourceCount = event.contextSourceCount ?? state.draft.contextSourceCount;
       return {
         ...state,
         phase: 'streaming',
@@ -143,6 +173,7 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
           text: state.draft.text + event.text,
           ...(model !== undefined ? { model } : {}),
           ...(fallback !== undefined ? { fallback } : {}),
+          ...(contextSourceCount && contextSourceCount > 0 ? { contextSourceCount } : {}),
         },
       };
     }
@@ -152,7 +183,13 @@ export function overlayReducer(state: OverlayState, action: OverlayAction): Over
       const text = state.draft.text.trim();
       if (!text) return restoreIdleOrLatest(state);
       const record: AnswerRecord = {
-        ...draftRecord(state.draft, event.at, event.model ?? state.draft.model, event.fallback ?? state.draft.fallback),
+        ...draftRecord(
+          state.draft,
+          event.at,
+          event.model ?? state.draft.model,
+          event.fallback ?? state.draft.fallback,
+          event.contextSourceCount ?? state.draft.contextSourceCount,
+        ),
         usage: event.usage,
         ...(event.firstTokenMs !== undefined ? { firstTokenMs: event.firstTokenMs } : {}),
       };
@@ -227,8 +264,11 @@ export interface DisplayedAnswer {
   speaker: string;
   text: string;
   interrupted?: boolean;
+  provider?: ProviderId;
   model?: string;
-  fallback?: boolean;
+  fallback?: boolean | 'window';
+  screen?: boolean;
+  contextSourceCount?: number;
 }
 
 function displayedRecord(item: AnswerRecord): DisplayedAnswer {
@@ -238,8 +278,13 @@ function displayedRecord(item: AnswerRecord): DisplayedAnswer {
     speaker: item.speaker,
     text: item.text,
     ...(item.interrupted ? { interrupted: true } : {}),
+    ...(item.provider !== undefined ? { provider: item.provider } : {}),
     ...(item.model !== undefined ? { model: item.model } : {}),
     ...(item.fallback !== undefined ? { fallback: item.fallback } : {}),
+    ...(item.screen ? { screen: true } : {}),
+    ...(item.contextSourceCount && item.contextSourceCount > 0
+      ? { contextSourceCount: item.contextSourceCount }
+      : {}),
   };
 }
 
@@ -254,6 +299,7 @@ export function getDisplayedAnswer(state: OverlayState): DisplayedAnswer | null 
 }
 
 export function isErrorActionSettings(error: ProviderError): boolean {
+  if (error.reason === 'image-rejected') return false;
   return error.code === 'auth' || error.code === 'quota' || error.code === 'bad-request';
 }
 

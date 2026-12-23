@@ -5,7 +5,7 @@
  */
 import { browser, storage, type WxtStorageItem } from '#imports';
 import { createConsent } from './consent';
-import type { AnswerLanguage, ProviderConfig, ProviderId, Settings, SettingsPatch } from './contracts';
+import type { AnswerLanguage, ProviderConfig, ProviderId, Settings, SettingsEdit, SettingsPatch } from './contracts';
 import { decryptSettings, encryptSettings, hasPlaintextCredentials } from './settings-credentials';
 import {
   applySettingsPatch,
@@ -121,6 +121,19 @@ export async function updateSettings(patch: SettingsPatch): Promise<Settings> {
     }
     return next;
   });
+}
+
+/** Applies the edits of a closing page in order. Each one counts only while its `from` is still stored. */
+export async function applySettingsEdits(edits: readonly SettingsEdit[]): Promise<Settings> {
+  return mutateSettings((current) => edits.reduce((settings, edit) => {
+    if (edit?.field === 'meetingTopic' && typeof edit.to === 'string' && settings.meetingTopic === edit.from) {
+      return applySettingsPatch(settings, { meetingTopic: edit.to });
+    }
+    if (edit?.field === 'opacity' && typeof edit.to === 'number' && settings.overlay.opacity === edit.from) {
+      return applySettingsPatch(settings, { overlay: { opacity: edit.to } });
+    }
+    return settings;
+  }, current));
 }
 
 export function watchSettings(listener: (settings: Settings) => void): () => void {

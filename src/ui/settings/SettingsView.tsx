@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { consentState } from '@/src/core/consent';
-import type { ModelInfo, ProviderError, ProviderId, Settings, SettingsPatch } from '@/src/core/contracts';
+import type { ModelInfo, ProviderError, ProviderId, Settings, SettingsEdit, SettingsPatch } from '@/src/core/contracts';
 import {
   CHATGPT_RUNTIME_ORIGINS,
   type ChatGptAccountInfo,
@@ -16,6 +16,7 @@ import {
   OpacitySlider,
   opacityToTransparencyPercent,
 } from '@/src/ui/components/DisplayControls';
+import { PlatformPicker, type PlatformAccessAdapter } from '@/src/ui/components/PlatformPicker';
 import { SaveStatusToast } from '@/src/ui/components/SaveStatusToast';
 import { TopicChip } from '@/src/ui/components/TopicChip';
 import {
@@ -26,7 +27,11 @@ import {
   Toggle,
   prefersReducedMotion,
 } from '@/src/ui/components/primitives';
+import { supportsThink } from '@/src/providers/latency-profile';
+import { AnswerModeControl } from '@/src/ui/components/AnswerModeControl';
 import { formatProviderError, getStrings } from '@/src/ui/i18n';
+import { getDocsStrings } from '@/src/ui/i18n/docs';
+import { ANSWER_MODE } from '@/src/ui/i18n/overlay';
 import {
   OVERLAY_MAX_FONT_SIZE,
   OVERLAY_MAX_OPACITY,
@@ -37,6 +42,7 @@ import {
 import {
   defaultProviderAdapter,
   getProviderPreset,
+  PROVIDER_CHECK_TIMEOUT_MS,
   resolveProviderBaseUrl,
   type ProviderUiAdapter,
 } from '@/src/ui/provider-adapter';
@@ -45,6 +51,7 @@ import {
   applySettingsPatch,
   defaultConnectionStore,
   defaultSettingsStore,
+  onPageHidden,
   getDefaultSettings,
   listConnections,
   normalizeSettings,
@@ -61,6 +68,8 @@ import {
   type AddConnectionDraft,
 } from './AddConnectionSection';
 import { ConnectionCard, DeleteConnectionDialog } from './ConnectionCard';
+import { ContextDocumentsSection, formatContextSummary } from './ContextDocumentsSection';
+import { defaultDocsUiBridge, type DocsUiBridge } from './docs-bridge';
 import { ReportProblem } from './ReportProblem';
 import {
   defaultGeminiQuotaStore,
@@ -77,18 +86,23 @@ export interface SettingsViewProps {
   providerAdapter?: ProviderUiAdapter;
   usageStore?: UsageStoreAdapter;
   geminiQuotaStore?: GeminiQuotaStoreAdapter;
+  platformAccess?: PlatformAccessAdapter;
+  docsBridge?: DocsUiBridge;
+  initialContextOpen?: boolean;
   onLanguageChange?: (language: Settings['language']) => void;
   onAnimationsChange?: (animations: boolean) => void;
 }
 
 function AccordionSection({
   title,
+  sectionRef,
   summary,
   open,
   onToggle,
   children,
 }: {
   title: string;
+  sectionRef?: React.Ref<HTMLElement>;
   summary?: string;
   open: boolean;
   onToggle: () => void;
@@ -96,6 +110,7 @@ function AccordionSection({
 }) {
   return (
     <section
+      ref={sectionRef}
       style={{
         backgroundColor: 'var(--sf-surface)',
         backgroundImage: 'var(--sf-surface-elevated)',
@@ -162,6 +177,9 @@ export function SettingsView({
   providerAdapter = defaultProviderAdapter,
   usageStore = defaultUsageStore,
   geminiQuotaStore = defaultGeminiQuotaStore,
+  platformAccess,
+  docsBridge,
+  initialContextOpen = false,
   onLanguageChange,
   onAnimationsChange,
 }: SettingsViewProps) {
@@ -186,15 +204,42 @@ export function SettingsView({
   const [topicDraft, setTopicDraft] = useState<string | null>(null);
   const [opacityDraft, setOpacityDraft] = useState<number | null>(null);
   const [editingTopic, setEditingTopic] = useState(false);
+  const contextSectionRef = useRef<HTMLElement>(null);
+  const [contextOpen, setContextOpen] = useState(initialContextOpen);
+  const [contextSummary, setContextSummary] = useState<string>('');
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
+
+  useEffect(() => {
+    if (initialContextOpen) setContextOpen(true);
+  }, [initialContextOpen]);
+
+  // Add and Manage in Status open this section below the connection cards.
+  useEffect(() => {
+    if (initialContextOpen && hydrated) contextSectionRef.current?.scrollIntoView({ block: 'start' });
+  }, [initialContextOpen, hydrated]);
+
+  // Preload compact summary even while the Context documents accordion starts collapsed.
+  useEffect(() => {
+    let active = true;
+    const bridge = docsBridge ?? defaultDocsUiBridge;
+    const copy = getDocsStrings(baseSettings.language);
+    void Promise.all([bridge.listSets(), bridge.getActivation()])
+      .then(([loadedSets, { activation }]) => {
+        if (active) setContextSummary(formatContextSummary(activation, loadedSets.length, copy));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [docsBridge, baseSettings.language, baseSettings.provider?.id, baseSettings.provider?.savedAt]);
   const topicInputRef = useRef<HTMLInputElement>(null);
   const saveFadeTimerRef = useRef<number | null>(null);
   const saveClearTimerRef = useRef<number | null>(null);
   const topicDebounceRef = useRef<number | null>(null);
-  const pendingTopicRef = useRef<string | null>(null);
+  const pendingTopicRef = useRef<Extract<SettingsEdit, { field: 'meetingTopic' }> | null>(null);
   const opacityDebounceRef = useRef<number | null>(null);
-  const pendingOpacityRef = useRef<number | null>(null);
+  const pendingOpacityRef = useRef<Extract<SettingsEdit, { field: 'opacity' }> | null>(null);
   const mountedRef = useRef(true);
   const onAnimationsChangeRef = useRef(onAnimationsChange);
   useEffect(() => {
@@ -288,7 +333,7 @@ export function SettingsView({
         window.clearTimeout(topicDebounceRef.current);
         topicDebounceRef.current = null;
         if (pendingTopicRef.current !== null) {
-          const toSave = pendingTopicRef.current;
+          const toSave = pendingTopicRef.current.to;
           pendingTopicRef.current = null;
           void settingsStore.update({ meetingTopic: toSave });
         }
@@ -297,13 +342,25 @@ export function SettingsView({
         window.clearTimeout(opacityDebounceRef.current);
         opacityDebounceRef.current = null;
         if (pendingOpacityRef.current !== null) {
-          const opacity = pendingOpacityRef.current;
+          const opacity = pendingOpacityRef.current.to;
           pendingOpacityRef.current = null;
           void settingsStore.update({ overlay: { opacity } });
         }
       }
     };
   }, [clearSaveToastTimers, settingsStore]);
+
+  // The page is closing (or hidden, which may be all a popup says): the debounced values cannot wait.
+  useEffect(() => onPageHidden(() => {
+    const edits = [pendingTopicRef.current, pendingOpacityRef.current].filter((edit) => edit !== null);
+    if (edits.length === 0 || !settingsStore.flush) return;
+    if (topicDebounceRef.current !== null) window.clearTimeout(topicDebounceRef.current);
+    if (opacityDebounceRef.current !== null) window.clearTimeout(opacityDebounceRef.current);
+    topicDebounceRef.current = opacityDebounceRef.current = null;
+    pendingTopicRef.current = pendingOpacityRef.current = null;
+    setOpacityDraft(null);
+    settingsStore.flush(edits);
+  }), [settingsStore]);
 
   useEffect(() => {
     if (editingTopic) {
@@ -426,7 +483,8 @@ export function SettingsView({
     };
   }, [settingsStore, providerAdapter, usageStore, geminiQuotaStore]);
 
-  const strings = getStrings(baseSettings.language);
+  const strings = getStrings(baseSettings.language, baseSettings.platform);
+  const docsStrings = getDocsStrings(baseSettings.language);
   const opts = strings.settings;
   const connCopy = opts.connections;
   const connections = listConnections(baseSettings);
@@ -486,8 +544,6 @@ export function SettingsView({
       setChatGptSigningOut(false);
     }
   };
-
-  const handleChatGptCancel = () => cancelChatGptSignIn();
 
   const handleDismissWelcome = () => {
     setShowChatGptWelcome(false);
@@ -570,14 +626,15 @@ export function SettingsView({
         id === 'chatgpt'
           ? await providerAdapter.ensureFreshChatGptConfig(config)
           : config;
-      const list = await providerAdapter.createProvider(activeConfig).listModels();
+      const list = await providerAdapter.createProvider(activeConfig)
+        .listModels(AbortSignal.timeout(PROVIDER_CHECK_TIMEOUT_MS));
       if (list.length > 0) {
         setModelsByProvider((prev) => ({ ...prev, [id]: list }));
         const fallbackModel = !config.model.trim() ? list[0]!.id : undefined;
-        if (id === 'gemini') {
+        if (id === 'gemini' || id === 'openrouter') {
           const cached = { models: list, fetchedAt: Date.now() };
           const updated = normalizeSettings(
-            await connectionStore.updateConnection('gemini', {
+            await connectionStore.updateConnection(id, {
               cachedModels: cached,
               ...(fallbackModel ? { model: fallbackModel } : {}),
             }),
@@ -689,7 +746,7 @@ export function SettingsView({
   const handleTopicChange = (value: string) => {
     setTopicDraft(value);
     const trimmed = value.trim();
-    pendingTopicRef.current = trimmed;
+    pendingTopicRef.current = { field: 'meetingTopic', from: baseSettings.meetingTopic, to: trimmed };
     if (topicDebounceRef.current !== null) {
       window.clearTimeout(topicDebounceRef.current);
     }
@@ -698,7 +755,7 @@ export function SettingsView({
       const toSave = pendingTopicRef.current;
       pendingTopicRef.current = null;
       if (toSave === null) return;
-      void persistPatch({ meetingTopic: toSave });
+      void persistPatch({ meetingTopic: toSave.to });
     }, TOPIC_DEBOUNCE_MS);
   };
 
@@ -717,7 +774,7 @@ export function SettingsView({
   const handleOpacityChange = (raw: number) => {
     const opacity = Number(clampNumber(raw, OVERLAY_MIN_OPACITY, OVERLAY_MAX_OPACITY).toFixed(2));
     setOpacityDraft(opacity);
-    pendingOpacityRef.current = opacity;
+    pendingOpacityRef.current = { field: 'opacity', from: baseSettings.overlay.opacity, to: opacity };
     if (opacityDebounceRef.current !== null) {
       window.clearTimeout(opacityDebounceRef.current);
     }
@@ -727,7 +784,7 @@ export function SettingsView({
       pendingOpacityRef.current = null;
       if (toSave === null) return;
       setOpacityDraft(null);
-      void persistPatch({ overlay: { opacity: toSave } });
+      void persistPatch({ overlay: { opacity: toSave.to } });
     }, OPACITY_DEBOUNCE_MS);
   };
 
@@ -752,6 +809,7 @@ export function SettingsView({
             { value: 'auto', label: opts.matchQuestion },
             { value: 'ru', label: 'RU' },
             { value: 'uk', label: 'UK' },
+            { value: 'en', label: 'EN' },
           ]}
           onChange={(answerLanguage) => void persistPatch({ answerLanguage })}
         />
@@ -765,6 +823,11 @@ export function SettingsView({
           onChange={(style) => void persistPatch({ style })}
         />
       </div>
+      <AnswerModeControl
+        settings={baseSettings}
+        supported={supportsThink(baseSettings.provider)}
+        onChange={(answerMode) => void persistPatch({ answerMode })}
+      />
       <Toggle
         label={opts.autoAnswerLabel}
         description={opts.autoAnswerDesc}
@@ -900,7 +963,11 @@ export function SettingsView({
   const answerLanguageLabel =
     baseSettings.answerLanguage === 'auto' ? opts.matchQuestion : baseSettings.answerLanguage.toUpperCase();
   const sensitivityLabel = baseSettings.sensitivity === 'max' ? opts.sensitivityMax : opts.sensitivityBalanced;
-  const assistantSummary = `${baseSettings.style === 'short' ? opts.styleShort : opts.styleDetailed} · ${answerLanguageLabel} · ${sensitivityLabel}`;
+  const thinkModeActive = supportsThink(baseSettings.provider) && baseSettings.answerMode === 'think';
+  const modeSummaryPart = thinkModeActive
+    ? ` · ${(ANSWER_MODE[baseSettings.language] ?? ANSWER_MODE.en).think}`
+    : '';
+  const assistantSummary = `${baseSettings.style === 'short' ? opts.styleShort : opts.styleDetailed}${modeSummaryPart} · ${answerLanguageLabel} · ${sensitivityLabel}`;
   const displayedTransparency = opacityToTransparencyPercent(
     displayedOpacity,
     OVERLAY_MIN_OPACITY,
@@ -916,9 +983,18 @@ export function SettingsView({
         <span className="text-[12px] font-medium text-[var(--sf-text-muted)]">{opts.interfaceLanguage}</span>
         <SegmentedControl
           label={opts.interfaceLanguage}
+          equalWidth
           value={baseSettings.language}
-          options={[{ value: 'ru', label: 'RU' }, { value: 'uk', label: 'UK' }]}
+          options={[{ value: 'ru', label: 'RU' }, { value: 'uk', label: 'UK' }, { value: 'en', label: 'EN' }]}
           onChange={(language) => void persistPatch({ language })}
+        />
+      </div>
+      <div className="px-0.5">
+        <PlatformPicker
+          platform={baseSettings.platform}
+          strings={strings}
+          access={platformAccess}
+          onChange={(platform) => persistPatch({ platform })}
         />
       </div>
 
@@ -1045,7 +1121,7 @@ export function SettingsView({
         permissionDenied={addPermissionDenied}
         strings={strings}
         onChatGptSignIn={() => void handleChatGptSignIn()}
-        onChatGptCancel={() => void handleChatGptCancel()}
+        onChatGptCancel={() => void cancelChatGptSignIn()}
         onProviderChange={handleAddProviderChange}
         onFormChange={handleAddFormChange}
         onOpenRouterSignIn={() => void handleOpenRouterSignIn()}
@@ -1053,6 +1129,22 @@ export function SettingsView({
         onChromeAiReady={handleChromeAiReady}
         isChromeAiConnected={Boolean(baseSettings.connections['chrome-ai'])}
       />
+
+      <AccordionSection
+        sectionRef={contextSectionRef}
+        title={docsStrings.sectionTitle}
+        summary={contextSummary || undefined}
+        open={contextOpen}
+        onToggle={() => setContextOpen((prev) => !prev)}
+      >
+        <ContextDocumentsSection
+          settings={baseSettings}
+          open={contextOpen}
+          docsBridge={docsBridge}
+          onToggleOpen={() => setContextOpen((prev) => !prev)}
+          onSummaryChange={setContextSummary}
+        />
+      </AccordionSection>
 
       <AccordionSection
         title={opts.assistantSection}

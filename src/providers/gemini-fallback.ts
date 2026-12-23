@@ -6,8 +6,9 @@ import type {
   ProviderError,
   StreamChunk,
 } from '@/src/core/contracts';
-import { ProviderFailure } from './errors';
+import { CONTEXT_CHANGED_ERROR, ProviderFailure } from './errors';
 import { isPaidOnlyGeminiModel } from './gemini';
+import { supportsThink } from './latency-profile';
 import {
   createGeminiAllFreeExhaustedError,
   getGeminiQuota,
@@ -30,7 +31,7 @@ export const GEMINI_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 const GEMINI_MAX_RETRY_WAIT_MS = 10_000;
 const CATALOG_REFRESH_TIMEOUT_MS = 15_000;
 const STATIC_FREE_CATALOG: ModelInfo[] = [
-  'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-4-hydrogen',
+  'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-helium', 'gemini-4-hydrogen',
   'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-31b-it',
 ].map((id) => ({ id, label: id }));
 
@@ -63,7 +64,15 @@ function isEligibleFreeCatalogModel(model: ModelInfo): boolean {
   return true;
 }
 
+/** Whether answers may move to another free Gemini model: the setting is on and the chosen model is not paid. */
+export function usesGeminiFallback(config: ProviderConfig): boolean {
+  return config.id === 'gemini' && config.autoFallback !== false && !isPaidOnlyGeminiModel(config.model);
+}
+
 // Restrict fallback to free text models in the catalog. A paid selection stays on that model.
+// Helium goes right before Hydrogen, which it replaces. Flash stays first: Google does not publish
+// per-model free limits, so nothing shows that Helium would leave more free requests.
+// https://aistudio.google.com/docs/whats-new-gemini-helium
 export function buildGeminiFallbackChain(
   selectedModel: string,
   catalog: ReadonlyArray<ModelInfo>,
@@ -123,6 +132,7 @@ export function buildGeminiFallbackChain(
   const ordered = [
     selected,
     ...stableFlash.map((m) => m.id),
+    ...freeIds.filter((id) => id.toLowerCase() === 'gemini-helium'),
     ...hydrogen.map((m) => m.id),
     ...flashLite.map((m) => m.id),
     ...(gemma4[0] ? [gemma4[0].id] : []),
@@ -188,6 +198,17 @@ interface GeminiFallbackRunnerDeps {
     onRateLimit: (info: GeminiRateLimitInfo) => void,
   ) => AIProvider;
   saveCatalog?: (models: ModelInfo[], fetchedAt: number) => Promise<void>;
+  /** Re-verifies context/session liveness right before each model attempt. */
+  beforeAttempt?: () => Promise<boolean>;
+  /**
+   * Optionally re-packs context for the actual candidate model/mode before each attempt. The returned
+   * `contextSourceCount` (0 when no documents fit) is stamped on that attempt's chunks, so the chip
+   * always describes what this attempt really sent.
+   */
+  prepareAttempt?: (
+    candidateModel: string,
+    candidateRequest: GenerateRequest,
+  ) => Promise<{ request: GenerateRequest; contextSourceCount: number } | null>;
 }
 
 const pendingCatalogs = new Set<string>();
@@ -208,7 +229,6 @@ function refreshGeminiCatalog(config: ProviderConfig, provider: AIProvider, deps
     pendingCatalogs.delete(connection);
   });
 }
-
 
 export async function* streamGeminiWithFallback(
   config: ProviderConfig,
@@ -248,22 +268,44 @@ export async function* streamGeminiWithFallback(
     let retriedMinuteLimit = false;
 
     while (!signal.aborted) {
+      if (deps.beforeAttempt && !(await deps.beforeAttempt())) {
+        yield { type: 'error', error: { ...CONTEXT_CHANGED_ERROR } };
+        return;
+      }
       lastRateLimit = undefined;
       let emittedText = false;
       let retrySameCandidate = false;
       let tryNextCandidate = false;
 
-      for await (const chunk of provider.stream({ ...request, model: candidate }, signal)) {
+      let candidateRequest: GenerateRequest = {
+        ...request,
+        model: candidate,
+        ...(request.answerMode === 'think' && !supportsThink({ ...config, model: candidate })
+          ? { answerMode: undefined }
+          : {}),
+      };
+      let attemptSources: { contextSourceCount: number } | Record<string, never> = {};
+      if (deps.prepareAttempt) {
+        const prepared = await deps.prepareAttempt(candidate, candidateRequest);
+        if (!prepared || signal.aborted) {
+          yield { type: 'error', error: { ...CONTEXT_CHANGED_ERROR } };
+          return;
+        }
+        candidateRequest = prepared.request;
+        attemptSources = { contextSourceCount: prepared.contextSourceCount };
+      }
+
+      for await (const chunk of provider.stream(candidateRequest, signal)) {
         if (signal.aborted) return;
 
         if (chunk.type === 'text') {
           if (chunk.text.length > 0) emittedText = true;
-          yield { ...chunk, model: candidate, fallback: isFallback };
+          yield { ...chunk, model: candidate, fallback: isFallback, ...attemptSources };
           continue;
         }
 
         if (chunk.type === 'done') {
-          yield { ...chunk, model: candidate, fallback: isFallback };
+          yield { ...chunk, model: candidate, fallback: isFallback, ...attemptSources };
           return;
         }
 

@@ -57,6 +57,31 @@ export function createConsent(config: Pick<ProviderConfig, 'id' | 'baseUrl'>, at
   return { version: CONSENT_POLICY_VERSION, destination: consentDestination(config).key, acceptedAt: at };
 }
 
+function opaqueHash(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= (code + i) & 0xffff;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * Opaque destination identity for a saved connection (provider id + hashed endpoint, savedAt and ChatGPT client id).
+ * Safe to pass through content scripts because it never exposes custom base URLs or account identifiers.
+ */
+export function connectionIdentity(
+  config: Pick<ProviderConfig, 'id' | 'baseUrl' | 'savedAt'> & { chatGptClientId?: string },
+): string {
+  const destKey = consentDestination(config).key;
+  const raw = `${destKey}|${config.savedAt ?? ''}|${config.id === 'chatgpt' ? (config.chatGptClientId ?? '') : ''}`;
+  return `${config.id}:${opaqueHash(raw)}`;
+}
+
 function stateOf(consent: DataConsent | undefined, config: ProviderConfig | null | undefined): ConsentState {
   if (!config || !consent) return 'missing';
   const current = consent.version === CONSENT_POLICY_VERSION && consent.destination === consentDestination(config).key;

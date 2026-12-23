@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { browser } from '#imports';
 import { consentState } from '@/src/core/consent';
-import type { AnswerLanguage, ProviderConfig, Settings } from '@/src/core/contracts';
+import type { AnswerLanguage, MeetingPlatform, ProviderConfig, Settings } from '@/src/core/contracts';
 import { CatMascot, PawCelebration, type CatMood } from '@/src/ui/components/CatMascot';
 import { ConsentCard } from '@/src/ui/components/ConsentCard';
+import { PlatformPicker, type PlatformAccessAdapter } from '@/src/ui/components/PlatformPicker';
 import { StatusDecorativeFooter } from '@/src/ui/components/StatusDecorativeFooter';
 import { ExternalLinkIcon, SettingsIcon } from '@/src/ui/components/icons';
 import { SegmentedControl, useDocumentMotion, useIdleMotionPause } from '@/src/ui/components/primitives';
@@ -31,26 +32,38 @@ import {
   type OnboardingStepId,
 } from './steps';
 
-const MEET_TEST_CALL_URL = 'https://meet.new';
+/** "Open a test call": a new Meet call, or the Zoom web client home (start or join a meeting there). */
+const TEST_CALL_URLS: Record<MeetingPlatform, string> = {
+  meet: 'https://meet.new',
+  zoom: 'https://app.zoom.us/wc',
+};
 
 export interface OnboardingShortcuts {
   answerLatest: string;
   toggleOverlay: string;
+  screenQuestion: string;
+  answerTest: string;
 }
 
 const DEFAULT_SHORTCUTS: OnboardingShortcuts = {
   answerLatest: 'Alt+A',
   toggleOverlay: 'Alt+H',
+  screenQuestion: 'Alt+S',
+  answerTest: 'Alt+Q',
 };
 
 async function queryOnboardingShortcuts(): Promise<OnboardingShortcuts> {
   try {
     const commands = await browser.commands.getAll();
-    const answerCmd = commands.find((item) => item.name === 'answer-latest');
-    const toggleCmd = commands.find((item) => item.name === 'toggle-overlay');
+    const binding = (name: string, fallback: string) => {
+      const command = commands.find((item) => item.name === name);
+      return command ? (command.shortcut?.trim() ?? '') : fallback;
+    };
     return {
-      answerLatest: answerCmd ? (answerCmd.shortcut?.trim() ?? '') : DEFAULT_SHORTCUTS.answerLatest,
-      toggleOverlay: toggleCmd ? (toggleCmd.shortcut?.trim() ?? '') : DEFAULT_SHORTCUTS.toggleOverlay,
+      answerLatest: binding('answer-latest', DEFAULT_SHORTCUTS.answerLatest),
+      toggleOverlay: binding('toggle-overlay', DEFAULT_SHORTCUTS.toggleOverlay),
+      screenQuestion: binding('screen-question', DEFAULT_SHORTCUTS.screenQuestion),
+      answerTest: binding('answer-test', DEFAULT_SHORTCUTS.answerTest),
     };
   } catch {
     return DEFAULT_SHORTCUTS;
@@ -58,15 +71,15 @@ async function queryOnboardingShortcuts(): Promise<OnboardingShortcuts> {
 }
 
 export interface OnboardingEnvAdapter {
-  openTestCall(): Promise<void> | void;
+  openTestCall(platform: MeetingPlatform): Promise<void> | void;
   /** Opens the toolbar popup on Settings; false when Chrome refused (the page then asks to click the icon). */
   openSettings(): Promise<boolean>;
   getShortcuts?: () => Promise<OnboardingShortcuts>;
 }
 
 const defaultOnboardingEnv: OnboardingEnvAdapter = {
-  async openTestCall() {
-    await browser.tabs.create({ url: MEET_TEST_CALL_URL });
+  async openTestCall(platform) {
+    await browser.tabs.create({ url: TEST_CALL_URLS[platform] });
   },
   openSettings: openSettingsPopup,
 };
@@ -77,9 +90,10 @@ export interface OnboardingAppProps {
   connectionStore?: ConnectionStoreAdapter;
   providerAdapter?: ProviderUiAdapter;
   env?: OnboardingEnvAdapter;
+  platformAccess?: PlatformAccessAdapter;
 }
 
-function MeetCaptionsToolbarMock({ langLabel }: { langLabel: string }) {
+function CaptionsToolbarMock({ langLabel }: { langLabel: string }) {
   return (
     <div
       aria-hidden="true"
@@ -177,6 +191,7 @@ export function OnboardingApp({
   connectionStore = defaultConnectionStore,
   providerAdapter = defaultProviderAdapter,
   env = defaultOnboardingEnv,
+  platformAccess,
 }: OnboardingAppProps) {
   const [settings, setSettings] = useState<Settings>(() => getDefaultSettings());
   const [step, setStep] = useState<OnboardingStepId>(initialStep);
@@ -210,7 +225,7 @@ export function OnboardingApp({
     };
   }, [settingsStore, env]);
 
-  const strings = getStrings(settings.language);
+  const strings = getStrings(settings.language, settings.platform);
   const copy = strings.onboarding;
   const savedConnections = listConnections(settings);
   const hasConnection = Boolean(settings.provider) || savedConnections.length > 0;
@@ -237,6 +252,11 @@ export function OnboardingApp({
   const handleLanguageChange = (language: AnswerLanguage) => {
     setSettings((prev) => ({ ...prev, language }));
     void settingsStore.update({ language });
+  };
+
+  const handlePlatformChange = async (platform: MeetingPlatform) => {
+    setSettings((prev) => ({ ...prev, platform }));
+    setSettings(normalizeSettings(await settingsStore.update({ platform })));
   };
 
   const handleBack = () => {
@@ -295,7 +315,7 @@ export function OnboardingApp({
     setBusyAction(true);
     try {
       await markOnboardingDone();
-      await env.openTestCall();
+      await env.openTestCall(settings.platform);
     } finally {
       setBusyAction(false);
     }
@@ -346,20 +366,22 @@ export function OnboardingApp({
     >
       <div className="relative flex w-full max-w-[540px] flex-col gap-5">
         {/* Skip is hidden on the final step. */}
-        <header className="flex items-center justify-between gap-3">
+        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div className="flex items-center gap-2">
             <CatMascot mood={hasConnection ? 'listening' : 'sleeping'} variant="badge" size={24} />
             <span className="sf-gradient-text text-[16px] font-bold tracking-[-0.02em]">
               {strings.brand}
             </span>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="ml-auto flex items-center gap-2.5">
             <SegmentedControl
               label={strings.settings.interfaceLanguage}
+              equalWidth
               value={settings.language}
               options={[
                 { value: 'ru', label: 'RU' },
                 { value: 'uk', label: 'UK' },
+                { value: 'en', label: 'EN' },
               ]}
               onChange={handleLanguageChange}
             />
@@ -447,6 +469,17 @@ export function OnboardingApp({
                     {copy.welcomeBody}
                   </p>
                 </div>
+                <div
+                  style={{ backgroundColor: 'var(--sf-bg-subtle)', borderColor: 'var(--sf-border-subtle)' }}
+                  className="w-full max-w-[420px] rounded-xl border px-3.5 py-3 text-left"
+                >
+                  <PlatformPicker
+                    platform={settings.platform}
+                    strings={strings}
+                    access={platformAccess}
+                    onChange={handlePlatformChange}
+                  />
+                </div>
               </div>
             )}
 
@@ -524,7 +557,7 @@ export function OnboardingApp({
                   </div>
                 </div>
 
-                <MeetCaptionsToolbarMock langLabel={copy.captionsMockLang} />
+                <CaptionsToolbarMock langLabel={copy.captionsMockLang} />
 
                 <ul className="flex flex-col gap-2.5 text-[13px] leading-relaxed text-[var(--sf-text)]">
                   <li className="flex items-start gap-2.5">
@@ -538,17 +571,22 @@ export function OnboardingApp({
                     <span>
                       {copy.captionsButtonPrefix}{' '}
                       <strong className="font-semibold text-[var(--sf-text-strong)]">CC</strong>{' '}
-                      {copy.captionsButtonMiddle}{' '}
-                      <kbd
-                        style={{
-                          backgroundColor: 'var(--sf-bg-subtle)',
-                          borderColor: 'var(--sf-border)',
-                        }}
-                        className="rounded border px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-[var(--sf-text-strong)]"
-                      >
-                        C
-                      </kbd>{' '}
-                      {copy.captionsButtonSuffix}
+                      {copy.captionsButtonMiddle}
+                      {copy.captionsKey && (
+                        <>
+                          {' '}
+                          <kbd
+                            style={{
+                              backgroundColor: 'var(--sf-bg-subtle)',
+                              borderColor: 'var(--sf-border)',
+                            }}
+                            className="rounded border px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-[var(--sf-text-strong)]"
+                          >
+                            {copy.captionsKey}
+                          </kbd>{' '}
+                          {copy.captionsButtonSuffix}
+                        </>
+                      )}
                     </span>
                   </li>
                   <li className="flex items-start gap-2.5">
@@ -561,19 +599,31 @@ export function OnboardingApp({
                     </span>
                     <span>{copy.captionsLanguageHint}</span>
                   </li>
+                  {copy.captionsBrowserHint && (
+                    <li className="flex items-start gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        style={{ backgroundColor: 'var(--sf-accent-soft)', color: 'var(--sf-accent)' }}
+                        className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
+                      >
+                        3
+                      </span>
+                      <span>{copy.captionsBrowserHint}</span>
+                    </li>
+                  )}
                 </ul>
               </div>
             )}
 
             {step === 'done' && (
-              <div className="flex flex-col items-center gap-5 py-3 text-center">
+              <div className="flex flex-col items-center gap-4 py-2 text-center">
                 <div
                   style={{ borderColor: 'var(--sf-border-subtle)' }}
-                  className="sf-hero-card flex h-28 w-28 items-center justify-center rounded-full border"
+                  className="sf-hero-card flex h-24 w-24 items-center justify-center rounded-full border"
                 >
                   <CatMascot
                     mood="pleased"
-                    size={90}
+                    size={78}
                     interactive
                     label={strings.mascot.petAction}
                   />
@@ -620,7 +670,23 @@ export function OnboardingApp({
                         copy.doneHowtoHideUnassigned
                       ),
                     },
-                  ].map((item, i) => (
+                    shortcuts.screenQuestion && {
+                      color: 'var(--sf-accent)',
+                      content: (
+                        <>
+                          <ShortcutKey name="screen-question" shortcut={shortcuts.screenQuestion} /> — {copy.doneHowtoScreen}
+                        </>
+                      ),
+                    },
+                    shortcuts.answerTest && {
+                      color: 'var(--sf-accent)',
+                      content: (
+                        <>
+                          <ShortcutKey name="answer-test" shortcut={shortcuts.answerTest} /> — {copy.doneHowtoTest}
+                        </>
+                      ),
+                    },
+                  ].map((item, i) => item && (
                     <li key={i} className="flex items-start gap-2.5">
                       <span
                         aria-hidden="true"
