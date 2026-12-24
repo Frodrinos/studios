@@ -13,12 +13,10 @@
   <a href="https://chromewebstore.google.com/detail/honfgpfbeiaadndiikndfeioamlaijmo"><img src="docs/media/chrome-web-store.png" width="248" alt="Available in the Chrome Web Store"></a>
 </p>
 
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=DIIV2ePRkEw"><img src="docs/media/preview.webp" width="800" alt="Studios promo video: a question on a call and the answer that appears"></a>
-</p>
+https://github.com/user-attachments/assets/ace976dd-f753-4408-bd85-8cad7537eb20
 
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=DIIV2ePRkEw"><b>▶ Watch with sound</b></a> ·
+  <a href="https://www.youtube.com/watch?v=DIIV2ePRkEw">Watch on YouTube</a> ·
   <a href="#features">Features</a> ·
   <a href="docs/privacy/index.md">Privacy policy</a> ·
   <a href="https://github.com/Frodrinos/studios/issues">Report a bug</a>
