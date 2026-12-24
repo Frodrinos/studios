@@ -13,7 +13,7 @@
   <a href="https://chromewebstore.google.com/detail/honfgpfbeiaadndiikndfeioamlaijmo"><img src="docs/media/chrome-web-store.png" width="248" alt="Available in the Chrome Web Store"></a>
 </p>
 
-https://github.com/user-attachments/assets/ace976dd-f753-4408-bd85-8cad7537eb20
+https://github.com/user-attachments/assets/efb2457e-8414-4633-9668-ff5b68c4c842
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=DIIV2ePRkEw">Watch on YouTube</a> ·
