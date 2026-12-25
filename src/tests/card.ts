@@ -12,6 +12,7 @@
  * - Builds all dynamic content with safe DOM nodes (never `innerHTML` with model/OCR strings).
  */
 import { keepAboveFullscreen } from '@/src/ui/overlay/fullscreen';
+import { appendAnswerText } from './card-text';
 import { TESTS_CARD_CSS } from './card-styles';
 import { getTestsStrings, type TestsCardStrings } from './i18n';
 import type { ParsedTestsAnswer, TestsCardAction, TestsCardMeta, TestsCardState, TestsHideResponse } from './messages';
@@ -115,28 +116,6 @@ function catMascotIcon(mood: MascotMood): SVGSVGElement {
     <path d="M12.2 19.3 Q13.1 20.1 14 19.2 Q14.9 20.1 15.8 19.3" stroke="var(--sf-mascot-stroke)" stroke-width="1.2" stroke-linecap="round" fill="none" />
     <circle cx="22.8" cy="22.2" r="2.7" fill="${dotColor}" stroke="var(--sf-surface)" stroke-width="1.5" />
   </svg>`);
-}
-
-/** Appends text with safe inline `code` and **bold** spans (zero innerHTML). */
-function appendRichInline(parent: HTMLElement, text: string, doc: Document): void {
-  const token = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g;
-  let last = 0;
-  for (const match of text.matchAll(token)) {
-    const start = match.index ?? 0;
-    if (start > last) parent.append(doc.createTextNode(text.slice(last, start)));
-    const piece = match[0]!;
-    if (piece.startsWith('`')) {
-      const code = doc.createElement('code');
-      code.textContent = piece.slice(1, -1);
-      parent.append(code);
-    } else {
-      const strong = doc.createElement('strong');
-      strong.textContent = piece.slice(2, -2);
-      parent.append(strong);
-    }
-    last = start + piece.length;
-  }
-  if (last < text.length) parent.append(doc.createTextNode(text.slice(last)));
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -349,7 +328,7 @@ export function createTestsCard(deps: TestsCardDeps): TestsCardController {
     const appendWhy = (text: string) => {
       if (!text) return;
       const why = el(doc, 'p', 'sf-tests-why');
-      appendRichInline(why, text, doc);
+      appendAnswerText(why, text, doc);
       body.append(why);
     };
 
@@ -358,7 +337,7 @@ export function createTestsCard(deps: TestsCardDeps): TestsCardController {
       const headline = el(doc, 'p', 'sf-tests-answer-headline');
       headline.append(el(doc, 'span', 'sf-tests-answer-prefix', answer.prefix));
       const value = el(doc, 'span');
-      appendRichInline(value, answer.headline, doc);
+      appendAnswerText(value, answer.headline, doc);
       headline.append(value);
       box.append(headline);
       body.append(box);
@@ -377,7 +356,7 @@ export function createTestsCard(deps: TestsCardDeps): TestsCardController {
         li.append(el(doc, 'span', 'sf-tests-opt-badge', item.badge));
         if (item.text) {
           const textSpan = el(doc, 'span');
-          appendRichInline(textSpan, item.text, doc);
+          appendAnswerText(textSpan, item.text, doc);
           li.append(textSpan);
         }
         list.append(li);
@@ -387,7 +366,7 @@ export function createTestsCard(deps: TestsCardDeps): TestsCardController {
       appendWhy(answer.why);
     } else {
       const prose = el(doc, 'p', 'sf-tests-prose');
-      appendRichInline(prose, answer.text, doc);
+      appendAnswerText(prose, answer.text, doc);
       body.append(prose);
     }
 
