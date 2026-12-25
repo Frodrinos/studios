@@ -3,6 +3,7 @@
  * and its options, and a check that an answer's first line names options that exist.
  */
 import type { ScreenText } from '@/src/core/contracts';
+import { isReason, REASON_OPENER, withoutBoldStart, type SplitAnswer } from './answer-reason';
 import { isPageControl } from './page-controls';
 import type { PixelRect } from './preprocess';
 import { labelKey, LETTER_LABEL, normalizeChoice, TO_LATIN, type OcrBox, type OcrLine } from './structure';
@@ -21,6 +22,20 @@ const LEADING_BLOCK_MD = /^\s*(?:>\s*|#{1,6}\s+|[-*•]\s+)*/;
 /** Matched prefix formatting (`**Ответ:**`, `__Answer__:`, `*Відповідь:*`, `` `Answer:` ``) without touching content. */
 const ANSWER_PREFIX =
   /^(?:(\*\*|__|[*_`])(ответ|відповідь|answer)\s*([:：]?)\1\s*([:：]?)|(ответ|відповідь|answer)\s*([:：]))\s*(.+)$/i;
+
+/** `**Answer: False.** The first …`: bold closed after the answer, with the reason outside it. */
+const BOLD_PREFIX_AND_ANSWER = /^(\*\*|__)((?:ответ|відповідь|answer)\s*[:：])\s*([^*]+?)\1(?=\s)/i;
+
+/** The prefix alone on its line, with the answer under it. */
+const LONE_PREFIX = /^\s*(\*\*|__)?(ответ|відповідь|answer)(?:\1?\s*[:：]|\s*[:：]\1?)[ \t]*\n\s*(?!```)/i;
+
+/** Puts an answer written under "Answer:" on the same line. */
+export function joinPrefixLine(reply: string): string {
+  return reply.replace(LONE_PREFIX, '$2: ');
+}
+
+/** Every part of the answer in bold of its own: `**A) 3**, **C) 5**`. */
+const BOLD_ANSWERS = /^\*\*[^*]+\*\*(?:\s*[,;]\s*\*\*[^*]+\*\*)*\.?$/;
 
 /** Unicode-aware list separators between choices: commas, semicolons, and RU/UK/EN conjunctions. */
 export const CHOICE_LIST_SEP = /(?:\s*[,;]\s*(?:(?:и|і|та|and|or)(?=\s|$)\s*)?|\s+(?:и|і|та|and|or)\s+)/iu;
@@ -112,7 +127,7 @@ export function extractAnswerLabelKeys(line: string): string[] {
  * (`x > 3`, `a_b * c`, `C#`) in the answer content.
  */
 export function answerLine(answer: string): string | null {
-  const rawFirst = answer.split('\n').map((line) => line.trim()).find(Boolean);
+  const rawFirst = joinPrefixLine(answer).split('\n').map((line) => line.trim()).find(Boolean);
   if (!rawFirst) return null;
   let candidate = rawFirst.replace(LEADING_BLOCK_MD, '').trim();
   // Unwrap matched outer bold/underscore framing the entire line (e.g. "**Answer: B) 4**").
@@ -120,12 +135,12 @@ export function answerLine(answer: string): string | null {
   if (outerBold && ANSWER_PREFIX.test(outerBold[1]!.trim())) {
     candidate = outerBold[1]!.trim();
   }
-  const match = ANSWER_PREFIX.exec(candidate);
+  const match = ANSWER_PREFIX.exec(candidate.replace(BOLD_PREFIX_AND_ANSWER, '$2 **$3**'));
   if (!match) return null;
   const hasColon = Boolean(match[3] || match[4] || match[6]);
   if (!hasColon) return null;
   const value = match[7]!.trim();
-  return value || null;
+  return (BOLD_ANSWERS.test(value) ? value.replaceAll('**', '') : value) || null;
 }
 
 /** Allow one misread letter in a long option. Never insert or remove words or change digits. */
@@ -205,9 +220,10 @@ function matchesWholeUnlabelledOption(part: string, expectedOptions: Set<string>
  * whole option values with cardinality enforced, then against the rows on the screen (`lines`).
  */
 export function checkChoiceAnswer(answer: string, text: ScreenText, lines: OcrLine[] = []): boolean {
-  if (matchesParsedAnswer(answer, text)) return true;
+  if (!text.options.length) return true;
   const line = answerLine(answer);
   if (!line) return false;
+  if (matchesParsedOptions(line, text) || splitChoiceReason(line, text)) return true;
   const parts = line.split(CHOICE_LIST_SEP);
   // Only a whole option body can rescue a weak reading. Exclude the prompt itself.
   const visible = new Set<string>();
@@ -234,10 +250,7 @@ export function checkChoiceAnswer(answer: string, text: ScreenText, lines: OcrLi
   return parts.every((part) => matchesWholeUnlabelledOption(part.trim(), visible));
 }
 
-function matchesParsedAnswer(answer: string, text: ScreenText): boolean {
-  if (!text.options.length) return true;
-  const line = answerLine(answer);
-  if (!line) return false;
+function matchesParsedOptions(line: string, text: ScreenText): boolean {
   const options = text.options.map(normalizeChoice);
   if (options.every((option) => option.label)) {
     const keys = new Set(options.map((option) => labelKey(option.label)));
@@ -257,4 +270,43 @@ function matchesParsedAnswer(answer: string, text: ScreenText): boolean {
   const parts = line.split(CHOICE_LIST_SEP).map((part) => part.trim()).filter(Boolean);
   if (!parts.length) return false;
   return parts.every((part) => matchesWholeUnlabelledOption(part, expected));
+}
+
+/** Like `matchesParsedOptions`, but a labelled answer must also repeat the whole text of the options it names. */
+function namesWholeOptions(line: string, text: ScreenText): boolean {
+  if (!matchesParsedOptions(line, text)) return false;
+  const options = text.options.map(normalizeChoice);
+  if (!options.every((option) => option.label)) return true;
+  const keys = new Set(extractAnswerLabelKeys(line));
+  const named = options.filter((option) => keys.has(labelKey(option.label)));
+  const joined = (list: string) => plain(list.split(CHOICE_LIST_SEP).join(' '));
+  return joined(line) === joined(named.map((option) => `${option.label} ${option.text}`).join(', '));
+}
+
+const REASON_BREAK = new RegExp(`[.!;:]\\s+|\\s+[—–-]\\s+|,?\\s+(?=${REASON_OPENER})`, 'giu');
+
+/**
+ * Splits "False. The first machines …" into the options it names and the reason written on the same line. Returns null
+ * unless the line starts with whole options and what follows is neither another option nor the rest of a longer one.
+ */
+export function splitChoiceReason(line: string, text: ScreenText): SplitAnswer | null {
+  const content = withoutBoldStart(line);
+  if (namesWholeOptions(content, text)) return null;
+  const options = text.options.map(normalizeChoice);
+  const comparable = (value: string) => foldLookalikes(value).toLowerCase().replace(/[—–]/g, '-');
+  // The longest match first: an option can have a period or a dash inside.
+  for (const cut of [...content.matchAll(REASON_BREAK)].reverse()) {
+    const answer = content.slice(0, cut.index);
+    const reason = content.slice(cut.index + cut[0].length);
+    if (!namesWholeOptions(answer, text)) continue;
+    const next = reason.split(/[.!;]\s+|[.!]$/)[0]!.split(CHOICE_LIST_SEP).map(plain);
+    const anotherOption = LETTER_LABEL.test(reason) || options.some((option) => next.includes(plain(option.text)));
+    const start = comparable(answer + (cut[0].trimEnd() || ' '));
+    const longerOption = options.some((option) => comparable(option.text).startsWith(start) && plain(option.text) !== plain(answer));
+    if (anotherOption || longerOption || !isReason(reason)) return null;
+    // An option that is a sentence keeps its period.
+    const period = options.some((option) => option.text.trim().endsWith(`${answer}.`)) ? '.' : '';
+    return { answer: answer + period, reason };
+  }
+  return null;
 }

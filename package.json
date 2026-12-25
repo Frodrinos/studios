@@ -2,7 +2,7 @@
   "name": "studios",
   "description": "AI assistant for Google Meet and Zoom that answers questions from live captions using your own AI",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "license": "MIT",
   "packageManager": "pnpm@10.34.9",

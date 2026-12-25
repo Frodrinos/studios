@@ -11,6 +11,7 @@ export interface TestsMultiItem {
   text: string;
 }
 
+/** `headline`, `why`, `text` can hold Markdown and LaTeX. `copyText` is the plain answer alone: no prefix, no reason. */
 export type ParsedTestsAnswer =
   | {
       kind: 'single';

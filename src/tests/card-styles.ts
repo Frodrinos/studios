@@ -5,6 +5,8 @@
  * or when Settings.animations is off.
  */
 
+import mathCss from '@/src/ui/overlay/math.css?inline';
+
 export const TESTS_CARD_Z_INDEX = 2147483647;
 
 export const TESTS_CARD_CSS = `
@@ -504,6 +506,24 @@ export const TESTS_CARD_CSS = `
   overflow-wrap: anywhere;
 }
 
+.sf-tests-with-math {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  /* Room for a raised script on the first line, without moving the text. */
+  padding-block: 3px;
+  margin-block: -3px;
+}
+
+.sf-tests-card .sf-tests-code-block {
+  display: block;
+  padding: 6px 8px;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  scrollbar-width: thin;
+  white-space: pre;
+}
+
 .sf-tests-action-bar {
   display: flex;
   align-items: center;
@@ -704,4 +724,5 @@ export const TESTS_CARD_CSS = `
   transition-duration: 0.01ms !important;
   transform: none !important;
 }
-`;
+
+${mathCss}`;
